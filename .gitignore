@@ -1,0 +1,8 @@
+AGENTS.md
+BACKLOG.md
+/references/
+/node_modules/
+/dist/
+/vendor/plaindo/packages/*/dist/
+.env
+.env.*

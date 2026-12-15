@@ -1,0 +1,43 @@
+{
+  "name": "plaindo-mcp",
+  "version": "0.1.0-beta.7",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "MCP server for reading and updating local GTD.txt collections.",
+  "bin": {
+    "plaindo-mcp": "dist/server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build:core": "tsc -p node_modules/gtdtxt-core/tsconfig.json && tsc -p node_modules/caldav-core/tsconfig.json",
+    "build": "npm run build:core && tsc -p tsconfig.json",
+    "typecheck": "npm run build:core && tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test \"test/*.test.js\"",
+    "test:acceptance": "npm test && node --test scripts/verify-plaindo-baseline.mjs scripts/verify-stdio-workflows.mjs scripts/verify-prompt-acceptance.mjs",
+    "release:provenance": "node scripts/release-provenance.mjs",
+    "pack:exe": "npm run build && node scripts/pack-exe.mjs",
+    "test:exe": "npm run pack:exe && node --test scripts/verify-exe.mjs",
+    "pack:mcpb": "npm run build && node scripts/pack-mcpb.mjs",
+    "test:mcpb": "npm run pack:mcpb && node --test scripts/verify-mcpb.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.5.0",
+    "caldav-core": "file:vendor/plaindo/packages/caldav-core",
+    "gtdtxt-core": "file:vendor/plaindo/packages/gtdtxt-core",
+    "ical.js": "2.2.1",
+    "saxes": "5.0.1",
+    "timezones-ical-library": "2.3.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@anthropic-ai/mcpb": "2.1.2",
+    "@modelcontextprotocol/client": "2.5.0",
+    "@types/node": "^20.19.0",
+    "esbuild": "0.28.2",
+    "postject": "1.0.0-alpha.6",
+    "typescript": "~5.9.3"
+  }
+}

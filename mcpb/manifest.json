@@ -1,0 +1,43 @@
+{
+  "manifest_version": "0.3",
+  "name": "plaindo-mcp",
+  "display_name": "PlainDo-MCP",
+  "version": "0.1.0-beta.7",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "description": "Find next actions, update records with approval, and track checklist progress in a local GTD.txt collection.",
+  "author": {
+    "name": "PlainDo"
+  },
+  "server": {
+    "type": "node",
+    "entry_point": "dist/server.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/dist/server.js", "--folder", "${user_config.gtd_folder}"],
+      "env": {
+        "PLAINDO_MCP_TIMEZONE": "${user_config.timezone}"
+      }
+    }
+  },
+  "compatibility": {
+    "platforms": ["win32", "linux", "darwin"],
+    "runtimes": {
+      "node": ">=20"
+    }
+  },
+  "user_config": {
+    "gtd_folder": {
+      "type": "directory",
+      "title": "GTD.txt collection folder",
+      "description": "Choose the local folder containing your GTD.txt lists.",
+      "required": true
+    },
+    "timezone": {
+      "type": "string",
+      "title": "Time zone",
+      "description": "Optional IANA time zone, such as Europe/Athens. Leave blank to use the system time zone.",
+      "default": "",
+      "required": false
+    }
+  }
+}
