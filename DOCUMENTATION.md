@@ -332,7 +332,7 @@ The baseline covers missing and cancelled prerequisites, invalid or repeated `t:
 
 The shared `caldav-core` package handles discovery, iCalendar, event versions, field mapping, and safe destination verification. PlainDo-MCP supplies the Node transport, browser setup, private settings and journals, and client approvals. The server and both shared packages run without the installed PlainDo application. Release provenance records the reviewed MCP commit and the source tree and version for each bundled package.
 
-The beta 8 CalDAV snapshot matches the `caldav-core` package in PlainDo commit `a3feedcdfb0144c03f7e80bf89500865a18d6029`. MCP agenda and availability queries read the selected calendars on demand. Incremental synchronization in PlainDo uses the app's calendar cache.
+The beta 9 CalDAV snapshot matches the `caldav-core` package in PlainDo 0.1.24, commit `c47d2c92f76b4d398bb948f9f526a68406f3a086`. MCP agenda and availability queries read the selected calendars on demand. Incremental synchronization in PlainDo uses the app's calendar cache. Android Calendar Provider reminder methods and the app's due-date suggestions are handled in PlainDo.
 
 ### Connection and local settings
 
