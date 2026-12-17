@@ -3,7 +3,7 @@
   "name": "plaindo-mcp",
   "display_name": "PlainDo-MCP",
   "version": "0.1.0-beta.9",
-  "license": "PolyForm-Noncommercial-1.0.0",
+  "license": "MIT",
   "description": "Find next actions, update records with approval, and track checklist progress in a local GTD.txt collection.",
   "author": {
     "name": "PlainDo"

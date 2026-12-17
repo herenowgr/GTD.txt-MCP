@@ -28,7 +28,7 @@ test('the unpacked Claude extension launches with generated configuration', { ti
     const manifest = JSON.parse(await readFile(join(extensionPath, 'manifest.json'), 'utf8'));
     const sourceManifest = JSON.parse(await readFile(new URL('../mcpb/manifest.json', import.meta.url), 'utf8'));
     assert.deepEqual(manifest, sourceManifest);
-    assert.equal(manifest.license, 'PolyForm-Noncommercial-1.0.0');
+    assert.equal(manifest.license, 'MIT');
     assert.equal(project.license, manifest.license);
     const rootLicense = await readFile(new URL('../LICENSE', import.meta.url));
     const sharedLicense = await readFile(new URL('../vendor/plaindo/LICENSE', import.meta.url));
@@ -37,11 +37,7 @@ test('the unpacked Claude extension launches with generated configuration', { ti
     assert.deepEqual(await readFile(join(extensionPath, 'node_modules', 'caldav-core', 'LICENSE')), sharedLicense);
     const saxesLicense = await readFile(new URL('../vendor/licenses/saxes-5.0.1/LICENSE', import.meta.url));
     assert.deepEqual(await readFile(join(extensionPath, 'node_modules', 'saxes', 'LICENSE')), saxesLicense);
-    // Independent Windows checkouts may use different line endings.
-    assert.equal(
-      rootLicense.toString('utf8').replace(/\r\n/gu, '\n'),
-      sharedLicense.toString('utf8').replace(/\r\n/gu, '\n'),
-    );
+    assert.match(rootLicense.toString('utf8'), /^MIT License\b/u);
     assert.equal(manifest.user_config.gtd_folder.type, 'directory');
     assert.deepEqual(manifest.compatibility.platforms, ['win32', 'linux', 'darwin']);
 

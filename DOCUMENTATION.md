@@ -384,4 +384,4 @@ Use the [prompt acceptance checklist](PROMPT_ACCEPTANCE.md) to verify setup path
 
 ## License and distribution
 
-This source tree is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE) (`PolyForm-Noncommercial-1.0.0`), as are the matching shared PlainDo packages. Bundled third-party packages retain their own licenses. A source build needs the sibling PlainDo checkout and both locked dependency sets. Candidate archives identify both shared packages and their source revision.
+PlainDo-MCP is licensed under the [MIT License](LICENSE). Bundled dependencies carry their own licenses. A source build needs the sibling PlainDo checkout and both locked dependency sets. Candidate archives identify both shared packages and their source revision.

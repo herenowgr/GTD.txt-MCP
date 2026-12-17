@@ -23,7 +23,7 @@ if (!nodeLicense.startsWith('Node.js is licensed for use as follows:')) {
 }
 
 await mkdir(values.output);
-await copyFile(join(root, 'LICENSE'), join(values.output, 'PlainDo-MCP-PolyForm-Noncommercial-1.0.0.txt'));
+await copyFile(join(root, 'LICENSE'), join(values.output, 'PlainDo-MCP-LICENSE.txt'));
 await copyFile(join(root, 'vendor', 'plaindo', 'LICENSE'), join(values.output, 'PlainDo-PolyForm-Noncommercial-1.0.0.txt'));
 await copyFile(values['node-license'], join(values.output, 'Node.js-LICENSE.txt'));
 for (const name of ['inter-OFL.txt', 'manrope-OFL.txt']) {

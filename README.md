@@ -98,7 +98,7 @@ To change the connection, reopen calendar settings and choose **Edit account** o
 
 The server runs on your computer. Enter your CalDAV password in the local browser form. Your MCP client receives the task and calendar data returned by tools and may send it to its AI provider. Start with the sample collection to see what the client receives.
 
-This repository is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE). For commercial licensing, contact [hello@plaindo.eu](mailto:hello@plaindo.eu).
+PlainDo-MCP is open source under the [MIT License](LICENSE). You can use, study, modify, and share it for personal, educational, or commercial purposes. Include the copyright and license notices when you share copies or substantial portions of the code.
 
 ## Build from source
 

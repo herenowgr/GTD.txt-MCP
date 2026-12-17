@@ -1,7 +1,7 @@
 {
   "name": "plaindo-mcp",
   "version": "0.1.0-beta.9",
-  "license": "PolyForm-Noncommercial-1.0.0",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "description": "MCP server for reading and updating local GTD.txt collections.",
