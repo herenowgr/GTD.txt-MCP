@@ -1,5 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/server';
-import { actionViews, readContexts, energyLevels, isCalendarDate, selectViewRows, uniqueContexts } from 'gtdtxt-core';
+import { actionViews, readContexts, energyLevels, isCalendarDate, selectViewRows, uniqueContexts } from '@plaindo/gtdtxt-core';
 import { z } from 'zod';
 
 import { collectionDate } from './collection-date.js';

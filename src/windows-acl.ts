@@ -143,6 +143,14 @@ const pending = new Map<number, Pending>();
 const debug = debuglog('gtdtxt-acl');
 process.once('exit', () => helper?.kill());
 
+export class WindowsAccessError extends Error {
+  constructor(reason: string) {
+    // Never expose arbitrary PowerShell exception text (it may contain local paths).
+    super(/^(?:Untrusted Windows object owner|Windows access includes another principal|Another principal can modify this (?:state directory|file)|Writes require a local NTFS volume|Write directory contains a reparse point|Write directory or ancestor is externally writable|Original Windows access could not be preserved|Windows access verification stopped|Windows access verification timed out)\.$/u.test(reason)
+      ? reason : 'Windows ACL API error.');
+  }
+}
+
 function openHelper() {
   const executable = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   // The helper uses only Windows' built-in cmdlets. Avoid probing user and
@@ -162,7 +170,7 @@ function openHelper() {
     clearTimeout(idle);
     for (const request of pending.values()) {
       clearTimeout(request.timeout);
-      request.reject(new Error('Windows access verification stopped.'));
+      request.reject(new WindowsAccessError('Windows access verification stopped.'));
     }
     pending.clear();
   }
@@ -189,12 +197,9 @@ function openHelper() {
     clearTimeout(request.timeout);
     if (response.ok) request.resolve(response.value ?? undefined);
     else {
-      const reason = response.value || 'Windows access verification failed.';
-      // PowerShell exceptions can include a local path. Keep debug output path-free.
-      debug('PowerShell ACL helper rejected %s (%s)', request.action,
-        /^(?:Untrusted Windows object owner|Windows access includes another principal|Another principal can modify this (?:state directory|file)|Writes require a local NTFS volume|Write directory contains a reparse point|Write directory or ancestor is externally writable|Original Windows access could not be preserved)\.$/u.test(reason)
-          ? reason : 'Windows ACL API error');
-      request.reject(new Error(reason));
+      const error = new WindowsAccessError(response.value || 'Windows access verification failed.');
+      debug('PowerShell ACL helper rejected %s (%s)', request.action, error.message);
+      request.reject(error);
     }
     if (!pending.size) idle = setTimeout(() => {
       if (helper === child) helper = undefined;
@@ -215,7 +220,7 @@ async function windowsAcl(request: AclRequest): Promise<string | undefined> {
       debug('PowerShell ACL helper timed out handling %s', request.action);
       pending.delete(id);
       child.kill();
-      reject(new Error('Windows access verification timed out.'));
+      reject(new WindowsAccessError('Windows access verification timed out.'));
     }, 30_000);
     const line = `${JSON.stringify({ ...request, id })}\n`;
     pending.set(id, { action: request.action, line, resolve, reject, timeout });

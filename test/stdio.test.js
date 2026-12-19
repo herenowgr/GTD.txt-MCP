@@ -13,7 +13,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { readCollection } from '../dist/collection.js';
 import { collectionDate, createCollectionDateFormatter } from '../dist/collection-date.js';
 import { connectToCollection, createFixture, exitAtListReplacement } from '../scripts/stdio-test-support.mjs';
-import { protectWindowsObject, readWindowsAccess } from '../dist/windows-acl.js';
+import { protectWindowsObject, readWindowsAccess, WindowsAccessError } from '../dist/windows-acl.js';
 
 const entryPoint = fileURLToPath(new URL('../dist/server.js', import.meta.url));
 
@@ -77,9 +77,16 @@ test('initializes, pings, and checks the collection over stdio', { timeout: 10_0
     assert.equal(client.getServerVersion()?.name, 'plaindo-mcp');
     const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
     assert.equal(client.getServerVersion()?.version, version);
+    const instructions = client.getInstructions();
+    assert.match(instructions, /draft new GTD\.txt record lines for manual copying, call check_collection/u);
+    assert.match(instructions, /creation date in YYYY-MM-DD format on every new line, including projects and tasks/u);
+    assert.match(instructions, /immediately after a leading priority/u);
+    assert.match(instructions, /preserve the original date \(or its absence\) on existing records/u);
+    assert.match(instructions, /Do not write to the collection when the user only asks for lines/u);
     await client.ping();
 
     const { tools } = await client.listTools();
+    assert.match(tools.find(({ name }) => name === 'check_collection').description, /Use today as the creation date for new GTD\.txt record lines drafted for manual copying/u);
     assert.deepEqual(tools.map(({ name }) => name).sort(), [
       'add_to_inbox', 'apply_record_lifecycle', 'calendar_availability', 'calendar_connection_help', 'calendar_setup_status', 'check_collection', 'create_checklist', 'delete_record', 'edit_record', 'edit_record_relationships', 'list_calendar_transfers', 'list_calendars', 'list_collection_attachments', 'list_next_actions', 'list_pending_writes', 'list_projects', 'list_tasks', 'open_calendar_settings', 'organize_record', 'prepare_weekly_review', 'read_collection_file', 'recover_interrupted_file', 'rename_tag', 'resume_pending_write', 'search',
       'set_checklist_item',
@@ -254,7 +261,7 @@ test('defer an active project without changing its actions, waiting items or arc
 test('duplicate and invalid due dates warn across all record reads without blocking actions', { timeout: 10_000 }, async (t) => {
   const folder = await createFixture(t);
   const todo = join(folder, 'todo.txt');
-  const original = 'Audit duplicate due:2026-12-11 due:2026-12-20 after:missing\r\nAudit invalid due:2027-02-30\r\n';
+  const original = 'Audit duplicate due:2026-12-11 due:2026-12-20 after:t404\r\nAudit invalid due:2027-02-30\r\n';
   await writeFile(todo, original);
   const client = await connectToCollection(t, folder);
   for (const [name, args] of [['list_tasks', { list: 'todo' }], ['search', { query: 'Audit' }], ['list_next_actions', {}]]) {
@@ -515,8 +522,11 @@ test('project tag rename previews open references and leaves closed records and 
   const waiting = join(folder, 'waitingfor.txt');
   const todo = join(folder, 'todo.txt');
   const done = join(folder, 'done.txt');
-  const originalProjects = 'Update kitchen  +kitchen id:10\r\nUpdate garden +garden id:20\r\n';
-  const originalTodo = 'Choose paint +kitchen +garden after:10 custom:+kitchen\r\nx 2026-12-10 Buy supplies +kitchen\r\n';
+  const { version } = JSON.parse(await readFile(new URL('../node_modules/@plaindo/gtdtxt-core/package.json', import.meta.url), 'utf8'));
+  const legacy = version === '0.1.0';
+  const originalProjects = 'Update kitchen  +kitchen id:p10\r\nUpdate garden +garden id:p20\r\n';
+  const originalTodo = 'Choose paint +kitchen +garden after:p10 custom:+kitchen\r\n' +
+    'Choose tiles +kitchen after:p10 custom:+kitchen\r\nx 2026-12-10 Buy supplies +kitchen\r\n';
   const originalWaiting = 'Quote from builder +kitchen who:builder\r\n';
   const originalArchive = 'x 2026-12-09 Pick a shop +kitchen\r\n';
   await Promise.all([writeFile(projects, originalProjects), writeFile(waiting, originalWaiting),
@@ -524,7 +534,9 @@ test('project tag rename previews open references and leaves closed records and 
   let prompts = 0;
   const client = await connectToCollection(t, folder, async ({ params }) => {
     prompts++;
-    assert.match(params.message, /\+ Choose paint \+renovation \+garden after:10 custom:\+kitchen/u);
+    assert.match(params.message, /\+ Choose tiles \+renovation after:p10 custom:\+kitchen/u);
+    if (legacy) assert.match(params.message, /\+ Choose paint \+renovation \+garden after:p10 custom:\+kitchen/u);
+    else assert.doesNotMatch(params.message, /\+ Choose paint \+renovation/u);
     assert.match(params.message, /\+ Quote from builder \+renovation who:builder/u);
     assert.equal(await readFile(projects, 'utf8'), originalProjects);
     return { action: 'accept', content: { confirm: prompts > 1 } };
@@ -541,7 +553,8 @@ test('project tag rename previews open references and leaves closed records and 
   assert.equal(approved.structuredContent.status, 'renamed', JSON.stringify(approved.content));
   assert.deepEqual(approved.structuredContent.changedFiles, ['todo.txt', 'waitingfor.txt', 'projects.txt']);
   assert.equal(await readFile(projects, 'utf8'), originalProjects.replace('+kitchen', '+renovation'));
-  assert.equal(await readFile(todo, 'utf8'), originalTodo.replace('+kitchen', '+renovation'));
+  const expectedTodo = originalTodo.replace('Choose tiles +kitchen', 'Choose tiles +renovation');
+  assert.equal(await readFile(todo, 'utf8'), legacy ? expectedTodo.replace('Choose paint +kitchen', 'Choose paint +renovation') : expectedTodo);
   assert.equal(await readFile(waiting, 'utf8'), originalWaiting.replace('+kitchen', '+renovation'));
   assert.equal(await readFile(done, 'utf8'), originalArchive);
   assert.equal((await call('other')).structuredContent.code, 'RECORD_CONFLICT');
@@ -733,7 +746,7 @@ test('read tools reject hard-linked lists, text notes and Weekly Review files', 
 });
 
 test('Windows refuses a write into a fixture whose directory grants other users modify access', {
-  timeout: 12_000, skip: process.platform !== 'win32',
+  timeout: 20_000, skip: process.platform !== 'win32',
 }, async (t) => {
   const folder = await createFixture(t);
   const inbox = join(folder, 'inbox.txt');
@@ -748,11 +761,39 @@ test('Windows refuses a write into a fixture whose directory grants other users 
       request_id: randomUUID(), text: 'Capture into a protected collection only',
     } });
     assert.equal(result.structuredContent.status, 'write_failed');
+    const write = () => client.callTool({ name: 'write_collection_file', arguments: {
+      change: { kind: 'contexts', expected_revision: null, add: ['@office'] },
+    } });
+    const denied = await write();
+    assert.equal(denied.isError, true);
+    assert.equal(denied.structuredContent.code, 'WINDOWS_WRITE_ACCESS_FAILED');
+    assert.equal(denied.structuredContent.path, 'contexts.txt');
+    assert.match(denied.structuredContent.message, /Write directory or ancestor is externally writable/u);
+    assert.doesNotMatch(denied.structuredContent.message, /[A-Za-z]:\\/u);
     assert.equal(await readFile(inbox, 'utf8'), 'Original Inbox\n');
     assert.deepEqual(await readdir(folder), ['inbox.txt']);
   } finally {
     await protectWindowsObject(folder, true);
   }
+});
+
+test('Windows access diagnostics never expose unexpected exception details', () => {
+  assert.equal(new WindowsAccessError('Write directory or ancestor is externally writable.').message,
+    'Write directory or ancestor is externally writable.');
+  assert.equal(new WindowsAccessError('Unexpected sensitive exception details').message, 'Windows ACL API error.');
+});
+
+test('creates a missing context catalog in a Windows collection with trusted directory access', {
+  timeout: 20_000, skip: process.platform !== 'win32',
+}, async (t) => {
+  const folder = await createFixture(t);
+  await protectWindowsObject(folder, true);
+  const client = await connectToCollection(t, folder, () => ({ action: 'accept', content: { confirm: true } }));
+  const result = await client.callTool({ name: 'write_collection_file', arguments: {
+    change: { kind: 'contexts', expected_revision: null, add: ['@office'] },
+  } });
+  assert.equal(result.structuredContent.status, 'created', JSON.stringify(result.content));
+  assert.deepEqual((await client.callTool({ name: 'read_collection_file', arguments: {} })).structuredContent.savedContexts, ['office']);
 });
 
 test('an approved recovery restores a direct edit interrupted after displacement and preserves its explicit DACL', {
@@ -1206,15 +1247,18 @@ test('guides a Weekly Review step at a time and resumes checked items in a new s
   assert.equal((await review(resumedClient)).structuredContent.nextItem.text, inboxStep.nextItem.text);
 });
 
-test('a managed Weekly Review prepares exactly once and shares the receipt for an existing checklist with spaces', { timeout: 20_000 }, async (t) => {
+test('a managed Weekly Review preserves spaces and literal percent escapes in its checklist path', { timeout: 20_000 }, async (t) => {
   const folder = await createFixture(t);
-  const path = 'checklists/Trip Plan.txt';
+  const path = 'checklists/Trip Plan%20.txt';
+  const encoded = 'checklists/Trip%20Plan%2520.txt';
+  const differentPath = 'checklists/Trip Plan .txt';
   const receipt = join(folder, '.gtd', 'weekly-review-weekly.json');
   const original = '\uFEFFx Empty the inbox\r\n\r\nx Review Projects\r\n';
   await mkdir(join(folder, 'checklists'));
   await writeFile(join(folder, path), original);
+  await writeFile(join(folder, differentPath), original);
   await writeFile(join(folder, 'todo.txt'),
-    'Do the weekly review file:checklists/Trip%20Plan.txt id:weekly t:2026-12-14 rec:+1w plaindo-weekly:reset');
+    `Do the weekly review file:${encoded} id:weekly t:2026-12-14 rec:+1w plaindo-weekly:reset`);
   let allowed = false;
   const client = await connectToCollection(t, folder, ({ params }) => {
     assert.match(params.message, /Uncheck 2 checked item/u);
@@ -1223,10 +1267,12 @@ test('a managed Weekly Review prepares exactly once and shares the receipt for a
   const call = (name, args = {}) => client.callTool({ name, arguments: args });
   const listed = await call('list_tasks', { list: 'todo' });
   assert.deepEqual(listed.structuredContent.records[0].fileLinks, [
-    { value: 'checklists/Trip%20Plan.txt', path, kind: 'checklist' },
+    { value: encoded, path, kind: 'checklist' },
   ]);
   assert.ok((await call('read_collection_file')).structuredContent.checklists.includes(path));
-  assert.equal((await call('read_collection_file', { path: 'file:checklists/Trip%20Plan.txt' })).structuredContent.kind, 'checklist');
+  const linked = (await call('read_collection_file', { path: `file:${encoded}` })).structuredContent;
+  assert.equal(linked.kind, 'checklist');
+  assert.equal(linked.path, path);
   const initial = (await call('weekly_review')).structuredContent;
   assert.equal(initial.status, 'reset_required');
   assert.equal(initial.markDone, undefined);
@@ -1246,8 +1292,10 @@ test('a managed Weekly Review prepares exactly once and shares the receipt for a
   assert.equal((await call(initial.prepare.tool, initial.prepare.arguments)).structuredContent.status, 'already_prepared');
   const restarted = await connectToCollection(t, folder);
   const resumed = (await restarted.callTool({ name: 'weekly_review', arguments: {} })).structuredContent;
+  assert.equal(resumed.path, path);
   assert.equal(resumed.progress.checked, 1);
   assert.equal(resumed.nextItem.text, 'Review Projects');
+  assert.equal(await readFile(join(folder, differentPath), 'utf8'), original);
 });
 
 test('continues a PlainDo device-folder reset receipt and preserves changed bytes on an older receipt', { timeout: 20_000 }, async (t) => {
@@ -1519,16 +1567,17 @@ test('list_tasks reads one list in file order using the shared parser', { timeou
 });
 
 test('record tools expose interpreted metadata and preserve the parsed fields', { timeout: 10_000 }, async (t) => {
+  const { version } = JSON.parse(await readFile(new URL('../node_modules/@plaindo/gtdtxt-core/package.json', import.meta.url), 'utf8'));
   const folder = await createFixture(t);
   const todo = [
-    'Inspect equipment id:12 parent:10 after:21,22 t:2026-12-15 due:2026-12-20 est:2h rec:+1w',
+    'Inspect equipment id:t12 parent:t10 after:t21,w22 t:2026-12-15 due:2026-12-20 est:2h rec:+1w',
     '  file:checklists/inspection.txt file:files/Test%20notes.txt file:../outside.txt url:https://example.org/report custom:one custom:two',
-  ].join('') + '\nAmbiguous id:1 id:2 parent:3 parent:4 t:2026-12-15 t:2026-12-16 rec:1w rec:2w' +
+  ].join('') + '\nAmbiguous id:t1 id:t2 parent:t3 parent:t4 t:2026-12-15 t:2026-12-16 rec:1w rec:2w' +
     '\nLegacy task rec:5b rec:+1m h:3';
   await writeFile(join(folder, 'todo.txt'), todo);
   await writeFile(join(folder, 'waitingfor.txt'), 'Await confirmation who:Team_Lead who:Supplier');
   await writeFile(join(folder, 'horizons.txt'), 'Protect focus time h:2 h:4\nLegacy statement h:1 h:5');
-  await writeFile(join(folder, 'done.txt'), 'x 2026-12-13 Purchase equipment from:waitingfor pri:B\nx Legacy closure');
+  await writeFile(join(folder, 'done.txt'), 'x 2026-12-13 Purchase equipment from:waitingfor pri:B\nx Legacy closure\nx (C) 2026-12-13 Calibration complete pri:D');
   const client = await connectToCollection(t, folder);
 
   async function list(name) {
@@ -1538,9 +1587,9 @@ test('record tools expose interpreted metadata and preserve the parsed fields', 
   }
 
   const [record, ambiguous, legacyTask] = await list('todo');
-  assert.equal(record.id, '12');
-  assert.equal(record.parentId, '10');
-  assert.deepEqual(record.prerequisiteIds, ['21', '22']);
+  assert.equal(record.id, 't12');
+  assert.equal(record.parentId, 't10');
+  assert.deepEqual(record.prerequisiteIds, ['t21', 'w22']);
   assert.equal(record.startDate, '2026-12-15');
   assert.equal(record.dueDate, '2026-12-20');
   assert.equal(record.estimateMinutes, 120);
@@ -1560,21 +1609,25 @@ test('record tools expose interpreted metadata and preserve the parsed fields', 
   assert.deepEqual(ambiguous.metadata.filter(({ key }) => key === 'rec').map(({ value }) => value), ['1w', '2w']);
   assert.equal(legacyTask.recurrence, undefined);
   assert.equal(legacyTask.horizon, undefined);
-  assert.deepEqual(legacyTask.metadata, [{ key: 'rec', value: '5b' }, { key: 'rec', value: '+1m' }, { key: 'h', value: '3' }]);
+  const legacyMetadata = [{ key: 'rec', value: '5b' }, { key: 'rec', value: '+1m' }];
+  if (version === '0.1.0') legacyMetadata.push({ key: 'h', value: '3' });
+  else assert.equal(legacyTask.description, 'Legacy task h:3');
+  assert.deepEqual(legacyTask.metadata, legacyMetadata);
 
   const result = await client.callTool({ name: 'search', arguments: { query: 'Inspect equipment' } });
   assert.equal(result.isError, false);
   assert.deepEqual(result.structuredContent.records, [{ file: 'todo.txt', ...record }]);
   assert.deepEqual((await list('waitingfor'))[0].waitingFor, ['Team Lead', 'Supplier']);
   const [horizon, legacyHorizon] = await list('horizons');
-  assert.equal(horizon.horizon, 2);
+  assert.equal(horizon.horizon, undefined);
   assert.deepEqual(horizon.metadata.map(({ value }) => value), ['2', '4']);
   assert.equal(legacyHorizon.horizon, undefined);
-  const [archived, legacy] = await list('done');
+  const [archived, legacy, prioritized] = await list('done');
   assert.equal(archived.archiveSource, 'waitingfor.txt');
   assert.equal(archived.originalPriority, 'B');
   assert.equal(legacy.archiveSource, 'todo.txt');
   assert.equal(legacy.closureDate, undefined);
+  assert.equal(prioritized.originalPriority, version === '0.1.0' ? 'D' : 'C');
   assert.equal(await readFile(join(folder, 'todo.txt'), 'utf8'), todo);
 });
 
@@ -1663,15 +1716,41 @@ test('organizes an Inbox capture with the shared rules, creating links and retai
   assert.deepEqual((await read('waitingfor'))[0].waitingFor, ['Supplier']);
 });
 
+test('reports malformed imported parent and area values without changing list text', { timeout: 10_000 }, async (t) => {
+  const { version } = JSON.parse(await readFile(new URL('../node_modules/@plaindo/gtdtxt-core/package.json', import.meta.url), 'utf8'));
+  const folder = await createFixture(t);
+  const lists = {
+    todo: 'Legacy action id:abc\nUnlinked child parent:abc\n',
+    projects: 'Move +move area:oldarea\n',
+    horizons: 'Home id:oldarea parent:oldvision h:2\nOld vision id:oldvision h:5\n',
+  };
+  await Promise.all(Object.entries(lists).map(([list, text]) => writeFile(join(folder, `${list}.txt`), text)));
+  const client = await connectToCollection(t, folder);
+  const read = async (list) => (await client.callTool({ name: 'list_tasks', arguments: { list } })).structuredContent.records;
+  const [parent, child] = await read('todo');
+  const [project] = await read('projects');
+  const [horizon] = await read('horizons');
+  assert.equal(child.parentId, 'abc');
+  assert.ok(project.metadata.some(({ key, value }) => key === 'area' && value === 'oldarea'));
+  if (version === '0.1.0') assert.equal(parent.available, false);
+  else {
+    assert.equal(parent.available, true);
+    assert.equal(child.warning, 'Invalid parent ID: abc');
+    assert.equal(project.warning, 'Invalid area ID: oldarea');
+    assert.equal(horizon.warning, 'Invalid parent ID: oldvision');
+  }
+  for (const [list, text] of Object.entries(lists)) assert.equal(await readFile(join(folder, `${list}.txt`), 'utf8'), text);
+});
+
 test('relationship edits preview assigned IDs, preserve metadata, and keep the record in place', { timeout: 10_000 }, async (t) => {
   const folder = await createFixture(t);
   const todo = join(folder, 'todo.txt');
   const projects = join(folder, 'projects.txt');
   const done = join(folder, 'done.txt');
-  const child = 'Choose paint +renovate @home id:22 custom:keep';
-  const originalTodo = `Prepare room\r\n${child}\r\nCall painter id:25\r\n`;
+  const child = 'Choose paint +renovate @home id:t22 custom:keep';
+  const originalTodo = `Prepare room\r\n${child}\r\nCall painter id:t25\r\n`;
   const originalProjects = 'Approve budget +budget\r\n';
-  const originalDone = 'x 2026-12-10 2026-12-09 Get quotes id:30\r\n';
+  const originalDone = 'x 2026-12-10 2026-12-09 Get quotes id:t30\r\n';
   await Promise.all([writeFile(todo, originalTodo), writeFile(projects, originalProjects), writeFile(done, originalDone)]);
   let prompts = 0;
   const client = await connectToCollection(t, folder, async ({ params }) => {
@@ -1699,7 +1778,7 @@ test('relationship edits preview assigned IDs, preserve metadata, and keep the r
   const [savedParent, savedChild] = await read('todo');
   const [savedProject] = await read('projects');
   assert.equal(await readFile(todo, 'utf8'),
-    `Prepare room id:${savedParent.id}\r\n${child} parent:${savedParent.id} after:${savedProject.id},30\r\nCall painter id:25\r\n`);
+    `Prepare room id:${savedParent.id}\r\n${child} parent:${savedParent.id} after:${savedProject.id},t30\r\nCall painter id:t25\r\n`);
   assert.deepEqual(updated.structuredContent.source, savedChild.source);
   assert.deepEqual((await call(args)).structuredContent, updated.structuredContent);
   assert.equal(prompts, 2);
@@ -1711,8 +1790,8 @@ test('relationship edits preview assigned IDs, preserve metadata, and keep the r
   assert.match(move.structuredContent.message, /open subtask relationships/u);
   assert.equal(prompts, 2);
 
-  const replaced = await call({ request_id: randomUUID(), source: savedChild.source, parent: { id: '25' } });
-  assert.equal(replaced.structuredContent.record, `${child} parent:25 after:${savedProject.id},30`);
+  const replaced = await call({ request_id: randomUUID(), source: savedChild.source, parent: { id: 't25' } });
+  assert.equal(replaced.structuredContent.record, `${child} parent:t25 after:${savedProject.id},t30`);
   const cleared = await call({ request_id: randomUUID(), source: replaced.structuredContent.source, parent: null, after: [] });
   assert.equal(cleared.structuredContent.record, child);
   const unchanged = await call({ request_id: randomUUID(), source: cleared.structuredContent.source, after: [] });
@@ -1725,34 +1804,39 @@ test('relationship edits reject missing, ambiguous, cyclic, and stale references
   const folder = await createFixture(t);
   const todo = join(folder, 'todo.txt');
   const projects = join(folder, 'projects.txt');
-  const original = 'First id:10 after:11\nSecond id:11\nDuplicate id:20\nOther duplicate id:20\n';
+  const original = 'First id:t10 after:t11\nSecond id:t11\nDuplicate id:t20\nOther duplicate id:t20\nParent id:t30\nChild id:t31 parent:t30\n';
   await writeFile(todo, original);
-  await writeFile(projects, 'Project +work id:40\n');
+  await writeFile(projects, 'Project +work id:p40\n');
   let prompts = 0;
   const client = await connectToCollection(t, folder, async () => {
     prompts++;
-    await writeFile(projects, 'External change +work id:40\n');
+    await writeFile(projects, 'External change +work id:p40\n');
     return { action: 'accept', content: { confirm: true } };
   });
   const listed = await client.callTool({ name: 'list_tasks', arguments: { list: 'todo' } });
-  const [, source, duplicate] = listed.structuredContent.records;
+  const [, source, duplicate, , parent] = listed.structuredContent.records;
   const call = (after, selected = source.source) => client.callTool({ name: 'edit_record_relationships', arguments: {
     request_id: randomUUID(), source: selected, after,
   } });
   assert.equal((await call([{ id: 'missing' }])).structuredContent.code, 'RELATIONSHIP_TARGET_MISSING');
-  assert.equal((await call([{ id: '20' }])).structuredContent.code, 'RELATIONSHIP_TARGET_AMBIGUOUS');
+  assert.equal((await call([{ id: 't20' }])).structuredContent.code, 'RELATIONSHIP_TARGET_AMBIGUOUS');
   assert.equal((await call([duplicate.source])).structuredContent.code, 'RELATIONSHIP_TARGET_AMBIGUOUS');
-  for (const id of ['10', '11']) {
+  for (const id of ['t10', 't11']) {
     const result = await call([{ id }]);
     assert.equal(result.structuredContent.code, 'INVALID_RELATIONSHIP');
     assert.equal(result.structuredContent.field, 'after');
   }
-  assert.equal((await call([{ id: '40' }], { ...source.source, revision: '0'.repeat(64) })).structuredContent.code, 'RECORD_CONFLICT');
+  const parentCycle = await client.callTool({ name: 'edit_record_relationships', arguments: {
+    request_id: randomUUID(), source: parent.source, parent: { id: 't31' },
+  } });
+  assert.equal(parentCycle.structuredContent.code, 'INVALID_RELATIONSHIP');
+  assert.equal(parentCycle.structuredContent.field, 'parent');
+  assert.equal((await call([{ id: 'p40' }], { ...source.source, revision: '0'.repeat(64) })).structuredContent.code, 'RECORD_CONFLICT');
   assert.equal(prompts, 0);
-  assert.equal((await call([{ id: '40' }])).structuredContent.code, 'RECORD_CONFLICT');
+  assert.equal((await call([{ id: 'p40' }])).structuredContent.code, 'RECORD_CONFLICT');
   assert.equal(prompts, 1);
   assert.equal(await readFile(todo, 'utf8'), original);
-  assert.equal(await readFile(projects, 'utf8'), 'External change +work id:40\n');
+  assert.equal(await readFile(projects, 'utf8'), 'External change +work id:p40\n');
 });
 
 test('an unfinished move preserves the source and does not add another destination copy on retry', { timeout: 10_000 }, async (t) => {
@@ -1800,9 +1884,14 @@ test('deletion removes just the selected record and applicable relationships aft
   const folder = await createFixture(t);
   const projects = join(folder, 'projects.txt');
   const todo = join(folder, 'todo.txt');
-  const originalProject = '2026-12-10 Update kitchen +kitchen id:30\r\n2026-12-10 Keep the garden +garden id:31\r\n';
-  const originalTasks = '2026-12-10 Choose tiles +kitchen +garden after:30,31 custom:keep\r\n' +
-    '2026-12-10 Choose paint +garden after:31\r\n';
+  const { version } = JSON.parse(await readFile(new URL('../node_modules/@plaindo/gtdtxt-core/package.json', import.meta.url), 'utf8'));
+  const legacy = version === '0.1.0';
+  const remainingProject = '2026-12-10 Keep the garden +garden id:p31\r\n';
+  const originalProject = '2026-12-10 Update kitchen +kitchen id:p30\r\n' + remainingProject;
+  const originalLine = '2026-12-10 Choose tiles +kitchen +garden after:p30,p31 custom:keep';
+  const expectedLine = legacy ? '2026-12-10 Choose tiles +garden after:p31 custom:keep'
+    : '2026-12-10 Choose tiles +kitchen +garden after:p31 custom:keep';
+  const originalTasks = `${originalLine}\r\n2026-12-10 Choose paint +garden after:p31\r\n`;
   await writeFile(projects, originalProject);
   await writeFile(todo, originalTasks);
   let approved = false;
@@ -1811,8 +1900,8 @@ test('deletion removes just the selected record and applicable relationships aft
     prompts++;
     assert.equal(await readFile(projects, 'utf8'), originalProject);
     assert.equal(await readFile(todo, 'utf8'), originalTasks);
-    assert.match(params.message, /1 prerequisite, 0 child, 1 project membership/u);
-    assert.match(params.message, /\+ 2026-12-10 Choose tiles \+garden after:31 custom:keep/u);
+    assert.ok(params.message.includes(`1 prerequisite, 0 child, ${legacy ? 1 : 0} project membership`));
+    assert.ok(params.message.includes(`+ ${expectedLine}`));
     assert.doesNotMatch(params.message, /Choose paint/u);
     return approved ? { action: 'accept', content: { confirm: true } } : { action: 'decline' };
   });
@@ -1827,8 +1916,8 @@ test('deletion removes just the selected record and applicable relationships aft
   const result = await call(requestId);
   assert.equal(result.isError, false, JSON.stringify(result.content));
   assert.deepEqual(result.structuredContent.changedFiles, ['todo.txt', 'projects.txt']);
-  assert.equal(await readFile(projects, 'utf8'), '2026-12-10 Keep the garden +garden id:31\r\n');
-  assert.equal(await readFile(todo, 'utf8'), originalTasks.replace('+kitchen +garden after:30,31', '+garden after:31'));
+  assert.equal(await readFile(projects, 'utf8'), remainingProject);
+  assert.equal(await readFile(todo, 'utf8'), originalTasks.replace(originalLine, expectedLine));
   assert.deepEqual((await call(requestId)).structuredContent, result.structuredContent);
   assert.equal(prompts, 2);
 });
@@ -1854,16 +1943,74 @@ test('deletion refuses to use a preview if a related list changes during approva
   assert.equal(await readFile(archive, 'utf8'), closed);
 });
 
+test('asks for repeat and project choices before previewing completion', { timeout: 15_000 }, async (t) => {
+  const { version } = JSON.parse(await readFile(new URL('../node_modules/@plaindo/gtdtxt-core/package.json', import.meta.url), 'utf8'));
+  const folder = await createFixture(t);
+  const todo = join(folder, 'todo.txt');
+  const done = join(folder, 'done.txt');
+  const original = 'Parent id:t1\nWater herbs +home +garden id:t2 parent:t1 rec:2d rec:1w\nSkip this id:t3 rec:3d rec:1w\n';
+  await writeFile(todo, original);
+  await writeFile(done, '');
+  let prompts = 0;
+  const client = await connectToCollection(t, folder, async ({ params }) => {
+    prompts++;
+    if (prompts <= 2) assert.match(params.message, /Water herbs parent:t1 rec:2d t:2026-12-12/u);
+    if (prompts === 3) assert.match(params.message, /No next occurrence will be created/u);
+    return prompts === 1 ? { action: 'decline' } : { action: 'accept', content: { confirm: true } };
+  });
+  const tool = (await client.listTools()).tools.find(({ name }) => name === 'apply_record_lifecycle');
+  assert.match(tool?.description ?? '', /choose_recurrence.*ask the user.*approval preview/u);
+  const read = async () => (await client.callTool({ name: 'list_tasks', arguments: { list: 'todo' } })).structuredContent.records;
+  const [, herbs] = await read();
+  const complete = (source, recurrence, request_id = randomUUID()) => client.callTool({ name: 'apply_record_lifecycle', arguments: {
+    request_id, action: { kind: 'complete', source, date: '2026-12-10', recurrence },
+  } });
+  if (version === '0.1.0') {
+    const unavailable = await complete(herbs.source, { rule: null });
+    assert.equal(unavailable.structuredContent.code, 'RECURRENCE_CHOICE_UNAVAILABLE');
+    assert.equal(await readFile(todo, 'utf8'), original);
+    assert.equal(prompts, 0);
+    return;
+  }
+  const requestId = randomUUID();
+  const first = await complete(herbs.source, undefined, requestId);
+  assert.deepEqual(first.structuredContent, { status: 'choose_recurrence', choices: {
+    rules: [{ value: '2d' }, { value: '1w' }], chooseRule: true, projects: ['home', 'garden'],
+  } });
+  assert.deepEqual((await complete(herbs.source, { rule: '2d' }, requestId)).structuredContent, first.structuredContent);
+  assert.equal(await readFile(todo, 'utf8'), original);
+  assert.equal(await readFile(done, 'utf8'), '');
+  assert.equal(prompts, 0);
+  const recurrence = { rule: '2d', project: null };
+  const declined = await complete(herbs.source, recurrence, requestId);
+  assert.equal(declined.structuredContent.status, 'declined');
+  assert.equal(await readFile(todo, 'utf8'), original);
+  assert.equal(await readFile(done, 'utf8'), '');
+  const approvedId = randomUUID();
+  const applied = await complete(herbs.source, recurrence, approvedId);
+  assert.equal(applied.isError, false, JSON.stringify(applied.content));
+  assert.deepEqual(applied.structuredContent.nextOccurrence, ['2026-12-10 Water herbs parent:t1 rec:2d t:2026-12-12']);
+  assert.match(await readFile(done, 'utf8'), /id:t2 parent:t1 rec:2d rec:1w/u);
+  assert.deepEqual((await complete(herbs.source, recurrence, approvedId)).structuredContent, applied.structuredContent);
+  const skip = (await read()).find(({ id }) => id === 't3');
+  const skipped = await complete(skip.source, { rule: null });
+  assert.equal(skipped.isError, false, JSON.stringify(skipped.content));
+  assert.equal(skipped.structuredContent.nextOccurrence, undefined);
+  assert.match(await readFile(done, 'utf8'), /id:t3 rec:3d rec:1w/u);
+  assert.equal(prompts, 3);
+});
+
 test('completes, cancels and archives using PlainDo rules and creates a single recurring successor', { timeout: 10_000 }, async (t) => {
+  const { version } = JSON.parse(await readFile(new URL('../node_modules/@plaindo/gtdtxt-core/package.json', import.meta.url), 'utf8'));
   const folder = await createFixture(t);
   const todo = join(folder, 'todo.txt');
   const archive = join(folder, 'done.txt');
   const waiting = join(folder, 'waitingfor.txt');
   const initial = [
-    '(A) 2026-12-10 Pay rent due:2027-01-31 rec:+1m id:12 file:checklists/review.txt',
-    '2026-12-10 Call supplier after:12',
-    '2026-12-10 Check paperwork after:20',
-    '2026-12-10 Submit paperwork id:20',
+    '(A) 2026-12-10 Pay rent due:2027-01-31 rec:+1m id:t12 file:checklists/review.txt',
+    '2026-12-10 Call supplier after:t12',
+    '2026-12-10 Check paperwork after:t20',
+    '2026-12-10 Submit paperwork id:t20',
   ].join('\r\n') + '\r\n';
   await writeFile(todo, initial);
   await writeFile(waiting, 'x 2026-12-12 2026-12-10 Receive quote who:Supplier\n');
@@ -1886,7 +2033,8 @@ test('completes, cancels and archives using PlainDo rules and creates a single r
   const closed = await call(args, key);
   assert.equal(closed.isError, false, JSON.stringify(closed.content));
   assert.deepEqual(closed.structuredContent.changedFiles, ['done.txt', 'todo.txt']);
-  assert.match(previews[0], /x 2027-01-31 2026-12-10 Pay rent/u);
+  assert.match(previews[0], version === '0.1.0' ? /x 2027-01-31 2026-12-10 Pay rent.*pri:A/u
+    : /x \(A\) 2027-01-31 2026-12-10 Pay rent/u);
   assert.match(previews[0], /due:2027-02-28/u);
   const successor = (await list('todo')).find(({ description }) => description === 'Pay rent');
   assert.equal(successor.dueDate, '2027-02-28');
@@ -1905,20 +2053,22 @@ test('completes, cancels and archives using PlainDo rules and creates a single r
 });
 
 test('restores a closed record to its original list and previews its dependents', { timeout: 10_000 }, async (t) => {
+  const { version } = JSON.parse(await readFile(new URL('../node_modules/@plaindo/gtdtxt-core/package.json', import.meta.url), 'utf8'));
   const folder = await createFixture(t);
   const archive = join(folder, 'done.txt');
   const waiting = join(folder, 'waitingfor.txt');
   const todo = join(folder, 'todo.txt');
-  const closed = 'x 2026-12-10 2026-12-01 Receive quote id:22 who:Supplier custom:keep pri:B from:waitingfor';
+  const archivedBody = '2026-12-10 2026-12-01 Receive quote id:w22 who:Supplier custom:keep';
+  const closed = version === '0.1.0' ? `x ${archivedBody} pri:B from:waitingfor` : `x (B) ${archivedBody} from:waitingfor`;
   const untouched = 'x Unrelated archive entry\r\n';
-  const dependent = 'Pay for order after:22\r\n';
+  const dependent = 'Pay for order after:w22\r\n';
   await Promise.all([writeFile(archive, `${closed}\r\n${untouched}`), writeFile(waiting, 'Another item\r\n'), writeFile(todo, dependent)]);
   let previews = 0;
   const client = await connectToCollection(t, folder, async ({ params }) => {
     previews++;
     assert.match(params.message, /Restore this record to waitingfor\.txt/u);
     assert.match(params.message, /Related records:\n- todo\.txt: Pay for order/u);
-    assert.match(params.message, /\+ \(B\) 2026-12-01 Receive quote id:22 who:Supplier custom:keep/u);
+    assert.match(params.message, /\+ \(B\) 2026-12-01 Receive quote id:w22 who:Supplier custom:keep/u);
     assert.equal(await readFile(archive, 'utf8'), `${closed}\r\n${untouched}`);
     return { action: 'accept', content: { confirm: previews > 1 } };
   });
@@ -1932,18 +2082,20 @@ test('restores a closed record to its original list and previews its dependents'
   assert.equal(restored.structuredContent.status, 'applied', JSON.stringify(restored.content));
   assert.deepEqual(restored.structuredContent.changedFiles, ['waitingfor.txt', 'done.txt']);
   assert.equal(await readFile(archive, 'utf8'), untouched);
-  assert.equal(await readFile(waiting, 'utf8'), 'Another item\r\n(B) 2026-12-01 Receive quote id:22 who:Supplier custom:keep\r\n');
+  assert.equal(await readFile(waiting, 'utf8'), 'Another item\r\n(B) 2026-12-01 Receive quote id:w22 who:Supplier custom:keep\r\n');
   assert.equal(await readFile(todo, 'utf8'), dependent);
   assert.deepEqual((await call(confirmed)).structuredContent, restored.structuredContent);
   assert.equal((await call({ ...args, request_id: randomUUID() })).structuredContent.code, 'RECORD_CONFLICT');
 });
 
-test('restores a recurring action from saved proof and refuses recovery after another list gains a dependent', { timeout: 15_000 }, async (t) => {
+test('restores a recurring action from saved proof and refuses recovery after another list changes', { timeout: 15_000 }, async (t) => {
+  const { version } = JSON.parse(await readFile(new URL('../node_modules/@plaindo/gtdtxt-core/package.json', import.meta.url), 'utf8'));
+  const legacy = version === '0.1.0';
   const folder = await createFixture(t);
   const todo = join(folder, 'todo.txt');
   const archive = join(folder, 'done.txt');
-  const root = '2026-12-01 File receipts rec:1m id:22';
-  const child = '2026-12-01 Collect slips parent:22';
+  const root = '2026-12-01 File receipts rec:1m id:t22';
+  const child = '2026-12-01 Collect slips parent:t22';
   await writeFile(todo, `${root}\n${child}\nOther work\n`);
   const completing = await connectToCollection(t, folder, () => ({ action: 'accept', content: { confirm: true } }));
   const read = async (client, list) => (await client.callTool({ name: 'list_tasks', arguments: { list } })).structuredContent.records;
@@ -1956,15 +2108,17 @@ test('restores a recurring action from saved proof and refuses recovery after an
   let prompts = 0;
   const restoring = await connectToCollection(t, folder, ({ params }) => {
     prompts++;
-    assert.match(params.message, /Remove the verified next occurrence \(2 record\(s\)\)/u);
-    assert.match(params.message, /- .*Collect slips/u);
+    assert.match(params.message, legacy ? /Remove the verified next occurrence \(2 record\(s\)\)/u
+      : /Remove the verified next occurrence \(1 record\(s\)\)/u);
+    assert.match(params.message, legacy ? /- .*Collect slips/u : /- .*File receipts/u);
     return { action: 'accept', content: { confirm: true } };
   }, await exitAtListReplacement(folder, 'todo.txt', 'before'));
   const [closed] = await read(restoring, 'done');
   const successor = (await read(restoring, 'todo')).find(({ description }) => description === 'File receipts');
-  assert.ok(successor.id);
+  if (legacy) assert.ok(successor.id);
+  else assert.equal(successor.id, undefined);
   const action = { kind: 'restore', source: closed.source };
-  const externallyEdited = unchangedTodo.replace('Collect slips', 'Collect and sort slips');
+  const externallyEdited = unchangedTodo.replace('File receipts', 'File and sort receipts');
   await writeFile(todo, externallyEdited);
   assert.equal((await call(restoring, action)).structuredContent.code, 'RECURRENCE_PROOF_REQUIRED');
   assert.equal(await readFile(todo, 'utf8'), externallyEdited);
@@ -1974,7 +2128,7 @@ test('restores a recurring action from saved proof and refuses recovery after an
   const restoreKey = randomUUID();
   await assert.rejects(call(restoring, action, restoreKey));
   const waiting = join(folder, 'waitingfor.txt');
-  const newDependent = `Waiting for copies who:Supplier after:${successor.id}\n`;
+  const newDependent = legacy ? `Waiting for copies who:Supplier after:${successor.id}\n` : 'Waiting for copies who:Supplier\n';
   await writeFile(waiting, newDependent);
   const reconnect = await connectToCollection(t, folder);
   assert.equal((await call(reconnect, action, restoreKey)).structuredContent.code, 'RECORD_CONFLICT');
@@ -1984,9 +2138,9 @@ test('restores a recurring action from saved proof and refuses recovery after an
   await writeFile(waiting, '');
   const restored = await call(reconnect, action, restoreKey);
   assert.equal(restored.structuredContent.status, 'applied', JSON.stringify(restored.content));
-  assert.equal(restored.structuredContent.removedSuccessorCount, 2);
+  assert.equal(restored.structuredContent.removedSuccessorCount, legacy ? 2 : 1);
   assert.equal(await readFile(todo, 'utf8'), `Other work\n${root}\n`);
-  assert.match(await readFile(archive, 'utf8'), /Collect slips parent:22/u);
+  assert.match(await readFile(archive, 'utf8'), /Collect slips parent:t22/u);
   assert.equal(prompts, 1);
 });
 
@@ -2168,16 +2322,16 @@ test('search validates scope and reports unreadable selected files', { timeout: 
 test('list_next_actions applies availability before filtering and reports the effective date', { timeout: 10_000 }, async (t) => {
   const folder = await createFixture(t);
   const text = [
-    'Ready now +trip @home @lowenergy est:15m after:3',
+    'Ready now +trip @home @lowenergy est:15m after:t3',
     'Ready for review +work @computer @mediumenergy est:1h',
-    'Still blocked +trip @home @lowenergy est:5m after:4',
-    'Available with a warning +trip @home @lowenergy est:5m after:11',
+    'Still blocked +trip @home @lowenergy est:5m after:t4',
+    'Available with a warning +trip @home @lowenergy est:5m after:t11',
     'No estimate +trip @home @lowenergy',
     'Starts tomorrow +trip @home @lowenergy est:10m t:2026-12-15',
     'x 2026-12-14 2026-12-10 Closed action +trip @home @lowenergy est:5m',
   ].join('\r\n');
   await writeFile(join(folder, 'todo.txt'), text);
-  await writeFile(join(folder, 'done.txt'), 'x 2026-12-14 Complete prerequisite id:3\nx 2026-12-14 Cancelled prerequisite id:4 status:cancelled');
+  await writeFile(join(folder, 'done.txt'), 'x 2026-12-14 Complete prerequisite id:t3\nx 2026-12-14 Cancelled prerequisite id:t4 status:cancelled');
   const client = await connectToCollection(t, folder);
   const call = (args) => client.callTool({ name: 'list_next_actions', arguments: args });
 
@@ -2239,8 +2393,8 @@ test('list_next_actions suggests known contexts and refuses incomplete dependenc
 test('list_projects reports open action counts and distinguishes waiting from an available action', { timeout: 10_000 }, async (t) => {
   const folder = await createFixture(t);
   const text = [
-    'Prepare the release +release id:1',
-    'Renovate the kitchen +kitchen after:1',
+    'Prepare the release +release id:p1',
+    'Renovate the kitchen +kitchen after:p1',
     'Set up the office +office',
     'Book the trip +trip',
     'An imported project without a tag',
@@ -2272,7 +2426,7 @@ test('list_projects reports open action counts and distinguishes waiting from an
   assert.equal(projects[3].needsAttention, false);
   assert.equal(await readFile(join(folder, 'projects.txt'), 'utf8'), text);
 
-  await writeFile(join(folder, 'projects.txt'), text.replace(' +kitchen after:1', ' +kitchen'));
+  await writeFile(join(folder, 'projects.txt'), text.replace(' +kitchen after:p1', ' +kitchen'));
   const updated = await client.callTool({ name: 'list_projects', arguments: {} });
   assert.equal(updated.structuredContent.projects[1].hasNextAction, true);
   assert.equal(updated.structuredContent.projects[1].reason, undefined);
@@ -2281,7 +2435,7 @@ test('list_projects reports open action counts and distinguishes waiting from an
 test('list and search report shared inherited blockers without making selected-list reads depend on unreadable lists', { timeout: 10_000 }, async (t) => {
   const folder = await createFixture(t);
   await writeFile(join(folder, 'todo.txt'), [
-    'Send form id:1', 'Prepare package id:2 after:1', 'Pack documents id:3 parent:2', 'Buy supplies after:99',
+    'Send form id:t1', 'Prepare package id:t2 after:t1', 'Pack documents id:t3 parent:t2', 'Buy supplies after:t99',
   ].join('\n'));
   const client = await connectToCollection(t, folder);
   const list = () => client.callTool({ name: 'list_tasks', arguments: { list: 'todo' } });
@@ -2291,7 +2445,7 @@ test('list and search report shared inherited blockers without making selected-l
   assert.match(blocked.reason, /Send form/u);
   const missing = read.records.find(({ description }) => description === 'Buy supplies');
   assert.equal(missing.available, true);
-  assert.deepEqual(missing.missingPrerequisites, ['99']);
+  assert.deepEqual(missing.missingPrerequisites, ['t99']);
   const searched = await client.callTool({ name: 'search', arguments: { query: 'Pack documents', lists: ['todo'] } });
   assert.equal(searched.structuredContent.records[0].reason, blocked.reason);
 
@@ -2376,7 +2530,7 @@ test('a malformed UTF-8 list cannot make an unreadable prerequisite appear missi
 
 test('record file arguments accept either a literal path or a prefixed stored value', async () => {
   const { editorFields } = await import('../dist/record-write-input.js');
-  const { draftRecordLine } = await import('gtdtxt-core');
+  const { draftRecordLine } = await import('@plaindo/gtdtxt-core');
   const literalPath = 'files/Plan%41 notes.txt';
   const storedPath = 'file:files/Plan%2541%20notes.txt';
   assert.equal(draftRecordLine('', 'Record', editorFields({ file: [literalPath] })), `Record ${storedPath}`);

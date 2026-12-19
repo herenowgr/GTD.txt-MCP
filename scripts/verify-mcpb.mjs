@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, sep } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -8,8 +8,14 @@ import { unpackExtension } from '@anthropic-ai/mcpb';
 import { getMcpConfigForManifest } from '@anthropic-ai/mcpb/node';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
+import { corePackageNames, coreRelease } from './core-release.mjs';
 import { verifyPackagedCapture, verifyPackagedChecklist } from './verify-packaged-write.mjs';
 import { testStorageBase } from './test-storage.mjs';
+
+const coreLicenseHeadings = new Map([
+  ['BSD-3-Clause', /^BSD 3-Clause License\b/u],
+  ['MIT', /^MIT License\b/u],
+]);
 
 test('the unpacked Claude extension launches with generated configuration', { timeout: 90_000 }, async () => {
   const project = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
@@ -22,20 +28,26 @@ test('the unpacked Claude extension launches with generated configuration', { ti
   try {
     const extensionPath = join(temp, 'Unpacked extension');
     assert.ok(await unpackExtension({ mcpbPath: archive, outputDir: extensionPath, silent: true }));
-    const bundleCore = join(extensionPath, 'node_modules', 'gtdtxt-core');
-    assert.ok((await lstat(bundleCore)).isDirectory());
-    assert.match(await readFile(join(bundleCore, 'LICENSE'), 'utf8'), /^# PolyForm Noncommercial License 1\.0\.0\b/u);
     const manifest = JSON.parse(await readFile(join(extensionPath, 'manifest.json'), 'utf8'));
     const sourceManifest = JSON.parse(await readFile(new URL('../mcpb/manifest.json', import.meta.url), 'utf8'));
     assert.deepEqual(manifest, sourceManifest);
     assert.equal(manifest.license, 'MIT');
     assert.equal(project.license, manifest.license);
     const rootLicense = await readFile(new URL('../LICENSE', import.meta.url));
-    const sharedLicense = await readFile(new URL('../vendor/plaindo/LICENSE', import.meta.url));
     assert.deepEqual(await readFile(join(extensionPath, 'LICENSE')), rootLicense);
-    assert.deepEqual(await readFile(join(bundleCore, 'LICENSE')), sharedLicense);
-    assert.deepEqual(await readFile(join(extensionPath, 'node_modules', 'caldav-core', 'LICENSE')), sharedLicense);
-    const saxesLicense = await readFile(new URL('../vendor/licenses/saxes-5.0.1/LICENSE', import.meta.url));
+    const coreLicenseHeading = coreLicenseHeadings.get(coreRelease.license);
+    assert.ok(coreLicenseHeading, `Unknown Core license: ${coreRelease.license}`);
+    for (const name of corePackageNames) {
+      const path = join('node_modules', '@plaindo', name);
+      const manifest = JSON.parse(await readFile(join(extensionPath, path, 'package.json'), 'utf8'));
+      assert.equal(manifest.name, `@plaindo/${name}`);
+      assert.equal(manifest.version, coreRelease.version);
+      assert.equal(manifest.license, coreRelease.license);
+      const license = await readFile(join(extensionPath, path, 'LICENSE'), 'utf8');
+      assert.match(license, coreLicenseHeading);
+      assert.equal(license, await readFile(new URL(`../${path.replaceAll(sep, '/')}/LICENSE`, import.meta.url), 'utf8'));
+    }
+    const saxesLicense = await readFile(new URL('../node_modules/@plaindo/dav-core/licenses/saxes-6.0.0.txt', import.meta.url));
     assert.deepEqual(await readFile(join(extensionPath, 'node_modules', 'saxes', 'LICENSE')), saxesLicense);
     assert.match(rootLicense.toString('utf8'), /^MIT License\b/u);
     assert.equal(manifest.user_config.gtd_folder.type, 'directory');

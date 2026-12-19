@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 
 import { acceptedContent } from '@modelcontextprotocol/server';
 import type { McpServer } from '@modelcontextprotocol/server';
-import { collectionFiles, contextsFile, isChecklistPath } from 'gtdtxt-core';
+import { collectionFiles, contextsFile, isChecklistPath } from '@plaindo/gtdtxt-core';
 import { z } from 'zod';
 
 import { requestApproval } from './approval.js';

@@ -3,8 +3,8 @@ import { collectionRoot } from './verified-files.js';
 
 import { acceptedContent } from '@modelcontextprotocol/server';
 import type { McpServer } from '@modelcontextprotocol/server';
-import { attachmentPath, collectionFiles, draftRecordLine, editableFiles, FieldError, parseDocument, saveRecord } from 'gtdtxt-core';
-import type { Collection, CollectionFile } from 'gtdtxt-core';
+import { attachmentPath, collectionFiles, draftRecordLine, editableFiles, FieldError, parseDocument, saveRecord } from '@plaindo/gtdtxt-core';
+import type { Collection, CollectionFile } from '@plaindo/gtdtxt-core';
 import { z } from 'zod';
 
 import { requestApproval } from './approval.js';

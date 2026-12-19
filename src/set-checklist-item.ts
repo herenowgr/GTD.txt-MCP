@@ -1,5 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/server';
-import { isChecklistPath, isTemplatePath, normalizeAttachmentPath } from 'gtdtxt-core';
+import { isChecklistPath, isTemplatePath, normalizeAttachmentPath } from '@plaindo/gtdtxt-core';
 import { z } from 'zod';
 
 import { ChecklistEditError, writeChecklistItem } from './checklist-file.js';

@@ -4,12 +4,12 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { archiveClosedRecord, closeRecord, restoreRecord } from '../../PlainDo App/src/application/recordLifecycle.ts';
-import { appendLine } from '../../PlainDo App/src/application/collectionEdits.ts';
-import { draftRecordLine, saveRecord } from '../../PlainDo App/src/application/recordEditor.ts';
-import { checklistItems, setChecked } from '../../PlainDo App/src/core/models/checklists.ts';
-import { readRecords } from '../../PlainDo App/src/core/models/collection.ts';
-import { actionViews } from '../../PlainDo App/src/core/rules/nextActions.ts';
+import { archiveClosedRecord, closeRecord, restoreRecord } from '../../PlainDo-app/src/application/recordLifecycle.ts';
+import { appendLine } from '../../PlainDo-app/src/application/collectionEdits.ts';
+import { draftRecordLine, saveRecord } from '../../PlainDo-app/src/application/recordEditor.ts';
+import { checklistItems, setChecked } from '../../PlainDo-app/src/core/models/checklists.ts';
+import { readRecords } from '../../PlainDo-app/src/core/models/collection.ts';
+import { actionViews } from '../../PlainDo-app/src/core/rules/nextActions.ts';
 import { connectToCollection, copyExamples, exitAtListReplacement } from './stdio-test-support.mjs';
 
 const workflowDate = '2026-12-10';
@@ -92,7 +92,7 @@ test('capture, clarify, organize, complete, archive and restore preserve the pro
     action: { kind: 'archive', source: await source(client, 'todo.txt', 'Pick up the keys') },
   }), 'applied');
   await fixture.checkBytes(expected);
-  assert.ok(expected['done.txt'].includes('x 2026-12-09 2026-12-02 Pick up the keys id:23'));
+  assert.ok(expected['done.txt'].includes('x 2026-12-09 2026-12-02 Pick up the keys id:t23'));
 
   expected = restoreRecord(expected, selected(expected, 'done.txt', clarified));
   success(await write(client, 'apply_record_lifecycle', {
@@ -102,6 +102,41 @@ test('capture, clarify, organize, complete, archive and restore preserve the pro
   assert.ok((await checkNext(client, expected)).some(({ description }) => description === clarified));
 });
 
+test('editing one of two same-title tasks agrees with PlainDo and preserves the other bytes', { timeout: 15_000 }, async (t) => {
+  const fixture = await copyExamples(t);
+  const destination = 'todo.txt';
+  const description = 'Έλεγχος εγγράφων';
+  const updatedDescription = 'Έλεγχος συμβολαίου';
+  const due = '2026-12-20';
+  const first = `${description} custom:first due:2026-12-18`;
+  const second = `${description} custom:second due:2026-12-19`;
+  const original = `\uFEFF${first}\r\n\r\n${second}`;
+  await writeFile(join(fixture.folder, destination), original);
+
+  const before = { ...fixture.lists, [destination]: original };
+  const appMatches = readRecords(before).filter((row) => row.file === destination && row.record.description === description);
+  assert.equal(appMatches.length, 2);
+  const [, appSource] = appMatches;
+  assert.equal(appSource.raw, second);
+  const fields = { due };
+  const raw = draftRecordLine(appSource.raw, updatedDescription, fields);
+  const expected = saveRecord(before, { source: appSource, destination, raw });
+  assert.equal(expected[destination], `\uFEFF${first}\r\n\r\n${updatedDescription} custom:second due:${due}`);
+
+  const client = await connectToCollection(t, fixture.folder, approve);
+  const list = async (server) => success(await call(server, 'list_tasks', { list: 'todo' })).records;
+  const matches = await list(client);
+  assert.deepEqual(matches.map((row) => row.description), [description, description]);
+  const edit = { source: matches[1].source, description: updatedDescription, fields };
+  success(await call(client, 'edit_record', edit), 'updated');
+  await fixture.checkBytes(expected);
+
+  const restarted = await connectToCollection(t, fixture.folder, approve);
+  assert.deepEqual((await list(restarted)).map((row) => row.description), [description, updatedDescription]);
+  assert.equal((await call(restarted, 'edit_record', edit)).structuredContent.code, 'RECORD_CONFLICT');
+  await fixture.checkBytes(expected);
+});
+
 test('Weekly Review resumes the saved checklist and refuses a stale check after an external edit', { timeout: 10_000 }, async (t) => {
   const fixture = await copyExamples(t);
   const path = 'checklists/weekly-review.txt';
@@ -109,7 +144,7 @@ test('Weekly Review resumes the saved checklist and refuses a stale check after 
   const client = await connectToCollection(t, fixture.folder);
   const review = success(await call(client, 'weekly_review'), 'ready');
   assert.equal(review.path, path);
-  assert.equal(review.nextItem.text, 'Empty the inbox');
+  assert.equal(review.nextItem.text, 'Gather loose papers, notes and receipts into your Inbox');
   await fixture.checkBytes();
 
   success(await call(client, review.markDone.tool, review.markDone.arguments), 'updated');
@@ -121,7 +156,7 @@ test('Weekly Review resumes the saved checklist and refuses a stale check after 
   const restarted = await connectToCollection(t, fixture.folder);
   const resumed = success(await call(restarted, 'weekly_review'), 'ready');
   assert.equal(resumed.progress.checked, 1);
-  assert.equal(resumed.nextItem.text, 'Review the calendar');
+  assert.equal(resumed.nextItem.text, 'Process your Inbox to zero');
   const externallyEdited = appendLine(checked, 'Verify the collection backup');
   await writeFile(join(fixture.folder, path), externallyEdited);
   const outdated = await call(restarted, resumed.markDone.tool, resumed.markDone.arguments);
@@ -131,11 +166,11 @@ test('Weekly Review resumes the saved checklist and refuses a stale check after 
   const fresh = success(await call(restarted, 'weekly_review'), 'ready');
   assert.equal(fresh.items.length, resumed.items.length + 1);
   success(await call(restarted, fresh.markDone.tool, fresh.markDone.arguments), 'updated');
-  const expected = externallyEdited.replace('Review the calendar', 'x Review the calendar');
+  const expected = externallyEdited.replace('Process your Inbox to zero', 'x Process your Inbox to zero');
   await fixture.checkBytes({ [path]: expected });
   const next = success(await call(restarted, 'weekly_review'), 'ready');
   assert.deepEqual(next.items, checklistItems(expected));
-  assert.equal(next.nextItem.text, 'Review Next Actions');
+  assert.equal(next.nextItem.text, 'Empty your head: write down anything still on your mind');
 });
 
 test('competing servers can apply only one approved completion and the receipt can be retried', { timeout: 15_000 }, async (t) => {
@@ -173,6 +208,30 @@ test('competing servers can apply only one approved completion and the receipt c
   await fixture.checkBytes(expected);
 });
 
+test('an out-of-range recurrence archives the completed occurrence without creating a successor', { timeout: 15_000 }, async (t) => {
+  const fixture = await copyExamples(t);
+  const description = 'End of supported dates';
+  const line = `${description} due:9999-12-31 rec:+1d`;
+  const collection = { ...fixture.lists, 'todo.txt': appendLine(fixture.lists['todo.txt'], line) };
+  await writeFile(join(fixture.folder, 'todo.txt'), collection['todo.txt']);
+  const client = await connectToCollection(t, fixture.folder, ({ params }) => {
+    assert.match(params.message, /outside the supported range\. No next occurrence will be created/u);
+    return approve();
+  });
+  const expected = closeRecord(collection, selected(collection, 'todo.txt', description), {
+    outcome: 'completed', date: workflowDate,
+  });
+  assert.equal(expected['todo.txt'], fixture.lists['todo.txt']);
+  assert.ok(expected['done.txt'].includes(line));
+
+  const selection = await source(client, 'todo.txt', description);
+  success(await write(client, 'apply_record_lifecycle', {
+    action: { kind: 'complete', source: selection, date: workflowDate },
+  }), 'applied');
+  await fixture.checkBytes(expected);
+  assert.ok(!(await checkNext(client, expected)).some((row) => row.description === description));
+});
+
 test('an interrupted recurring completion can be discovered and recovered without losing an intervening edit', { timeout: 15_000 }, async (t) => {
   const fixture = await copyExamples(t);
   const crashing = await connectToCollection(t, fixture.folder, approve, await exitAtListReplacement(fixture.sandbox, 'todo.txt', 'before'));
@@ -187,7 +246,8 @@ test('an interrupted recurring completion can be discovered and recovered withou
   const edit = 'External edit during interrupted completion';
   const externalTodo = appendLine(fixture.lists['todo.txt'], edit);
   await writeFile(join(fixture.folder, 'todo.txt'), externalTodo);
-  const restarted = await connectToCollection(t, fixture.folder, approve);
+  const recoveryEntry = process.env.PLAINDO_TEST_MCP_UPGRADE_ENTRY;
+  const restarted = await connectToCollection(t, fixture.folder, approve, [], undefined, recoveryEntry);
   const listed = success(await call(restarted, 'list_pending_writes'));
   assert.equal(listed.operations.length, 1);
   const [pending] = listed.operations;

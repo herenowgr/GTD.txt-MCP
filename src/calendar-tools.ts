@@ -1,6 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/server';
-import { CalDavError } from 'caldav-core/discovery';
-import { isCalendarDate } from 'gtdtxt-core';
+import { CalDavError } from '@plaindo/dav-core/discovery';
+import { isCalendarDate } from '@plaindo/gtdtxt-core';
 import { z } from 'zod';
 
 import { calendarEntries } from './calendar-accounts.js';
@@ -22,6 +22,7 @@ const timeInput = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u);
 const calendarSelection = z.array(z.string().regex(/^[a-f0-9]{64}$/u)).min(1).max(100).optional();
 const calendarSummary = z.object({
   id: z.string(), name: z.string(), account: z.string(), access: z.string(),
+  mode: z.enum(['read-write', 'read-only']),
   active: z.boolean(), writable: z.boolean(), connected: z.boolean(),
 });
 const setupStatus = z.object({
@@ -154,7 +155,7 @@ export function registerCalendarTools(server: McpServer, folder: string, formatt
   }, async () => calendarResult(setup ? { status: 'open' } : lastSetup ?? { status: 'idle' }));
 
   server.registerTool('list_calendars', {
-    description: 'List connected CalDAV calendars, account names, active state, write access, and the default calendar.',
+    description: 'List connected CalDAV calendars, account names, active state, server permissions, selected access mode, effective write access, and the default calendar. A read-only mode prevents all MCP calendar mutations.',
     inputSchema: z.strictObject({}),
     outputSchema: z.object({ calendars: z.array(calendarSummary), defaultCalendar: z.string().nullable() }),
     annotations: { readOnlyHint: true },

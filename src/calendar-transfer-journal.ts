@@ -1,4 +1,4 @@
-import { editableFiles } from 'gtdtxt-core';
+import { editableFiles } from '@plaindo/gtdtxt-core';
 import { z } from 'zod';
 
 import { collectionState } from './private-collection-state.js';

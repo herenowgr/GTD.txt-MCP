@@ -3,8 +3,8 @@ import { join } from 'node:path';
 
 import { acceptedContent } from '@modelcontextprotocol/server';
 import type { McpServer } from '@modelcontextprotocol/server';
-import { changeCalendarEvent, matchesOpenXchangeWrite, readCalendarEvent, sameCalendarData, writeCalendarEvent } from 'caldav-core/events';
-import { collectionFiles, contextsFile } from 'gtdtxt-core';
+import { changeCalendarEvent, matchesOpenXchangeWrite, readCalendarEvent, sameCalendarData, writeCalendarEvent } from '@plaindo/dav-core/events';
+import { collectionFiles, contextsFile } from '@plaindo/gtdtxt-core';
 import { z } from 'zod';
 
 import { requestApproval } from './approval.js';

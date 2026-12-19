@@ -1,9 +1,9 @@
 import ICAL from 'ical.js';
-import { actionViews, recordDueDate } from 'gtdtxt-core';
-import { calendarWallTime, collectCalendarFeed, offsetDays, parseCalendar, zoneById } from 'caldav-core/calendar';
-import type { CalendarOccurrence } from 'caldav-core/calendar';
-import { CalDavError } from 'caldav-core/discovery';
-import { fetchCalendarEvents } from 'caldav-core/events';
+import { actionViews, recordDueDate } from '@plaindo/gtdtxt-core';
+import { calendarWallTime, collectCalendarFeed, offsetDays, parseCalendar, zoneById } from '@plaindo/dav-core/calendar';
+import type { CalendarOccurrence } from '@plaindo/dav-core/calendar';
+import { CalDavError } from '@plaindo/dav-core/discovery';
+import { fetchCalendarEvents } from '@plaindo/dav-core/events';
 
 import { calendarEntries } from './calendar-accounts.js';
 import type { CalendarState } from './calendar-accounts.js';

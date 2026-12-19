@@ -3,7 +3,7 @@ import { collectionRoot } from './verified-files.js';
 
 import { acceptedContent } from '@modelcontextprotocol/server';
 import type { McpServer } from '@modelcontextprotocol/server';
-import { collectionFiles, deleteRecord, deletionImpact, parseDocument } from 'gtdtxt-core';
+import { collectionFiles, deleteRecord, deletionImpact, parseDocument } from '@plaindo/gtdtxt-core';
 import { z } from 'zod';
 
 import { requestApproval } from './approval.js';

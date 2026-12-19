@@ -4,8 +4,10 @@ import { join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
-const cores = ['gtdtxt-core', 'caldav-core'];
+import { corePackageNames, coreRelease, coreTarball } from './core-release.mjs';
+
 const sha = /^[a-f0-9]{40}$/u;
+const integrity = /^sha512-[A-Za-z0-9+/]{86}==$/u;
 const version = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u;
 const privateFiles = /(?:^|\/)(?:AGENTS\.md|BACKLOG\.md|\.env(?:\.[^/]*)?)(?:\/|$)|^(?:references|dist|node_modules)\//iu;
 
@@ -44,23 +46,25 @@ export async function collectReleaseProvenance({ mcpRoot, mcpSha, releaseVersion
       [pkg.version, lock.version, lock.packages?.['']?.version, manifest.version].some((value) => value !== releaseVersion)) {
     throw new Error('The requested version must match package.json, package-lock.json and the MCPB manifest.');
   }
-  const packages = await Promise.all(cores.map(async (name) => {
-    const path = `vendor/plaindo/packages/${name}`;
-    const coreLink = `file:${path}`;
-    const core = await readJson(join(mcpRoot, path, 'package.json'));
+  const packages = corePackageNames.map((packageName) => {
+    const name = `@plaindo/${packageName}`;
+    const url = coreTarball(packageName);
     const lockedCore = lock.packages?.[`node_modules/${name}`];
-    if (pkg.dependencies?.[name] !== coreLink || lock.packages?.['']?.dependencies?.[name] !== coreLink ||
-        lockedCore?.link !== true || lockedCore.resolved !== path || core.name !== name ||
-        lock.packages?.[path]?.version !== core.version) {
-      throw new Error(`The ${name} dependency must target the shared package in the reviewed MCP checkout.`);
+    if (pkg.dependencies?.[name] !== url || lock.packages?.['']?.dependencies?.[name] !== url ||
+        lockedCore?.link || lockedCore?.resolved !== url || lockedCore.version !== coreRelease.version ||
+        !integrity.test(lockedCore.integrity ?? '') || lockedCore.license !== coreRelease.license) {
+      throw new Error(`The ${name} dependency must match the pinned PlainDo Core release artifact.`);
     }
-    const tree = git(mcpRoot, ['rev-parse', `${mcp}:${path}`], `Could not identify the ${name} source tree.`).trim();
-    return { name, path, version: core.version, tree };
-  }));
+    return { name, url, version: lockedCore.version, integrity: lockedCore.integrity };
+  });
   return {
     version: releaseVersion,
     mcp: { repository: 'herenowgr/PlainDo-MCP', commit: mcp },
-    core: { upstream: 'herenowgr/PlainDo', snapshot: 'vendor/plaindo', packages },
+    core: {
+      ...coreRelease,
+      sourceArchive: `https://codeload.github.com/${coreRelease.repository}/zip/${coreRelease.commit}`,
+      packages,
+    },
   };
 }
 

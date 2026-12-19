@@ -1,5 +1,5 @@
-import { attachmentPath, collectionFiles, editableFiles, FieldError, indexIdentities, metadataValues, parseDocument, readRecords } from 'gtdtxt-core';
-import type { Collection, CollectionFile } from 'gtdtxt-core';
+import { attachmentPath, collectionFiles, editableFiles, FieldError, indexIdentities, metadataValues, parseDocument, readRecords } from '@plaindo/gtdtxt-core';
+import type { Collection, CollectionFile } from '@plaindo/gtdtxt-core';
 import { z } from 'zod';
 
 import { fileRevision } from './replace-local-file.js';

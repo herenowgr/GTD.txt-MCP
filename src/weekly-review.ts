@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import type { McpServer } from '@modelcontextprotocol/server';
-import { checklistItems, checklistName, foldSearchText, isChecklistPath, isTemplatePath } from 'gtdtxt-core';
+import { checklistItems, checklistName, foldSearchText, isChecklistPath, isTemplatePath } from '@plaindo/gtdtxt-core';
 import { z } from 'zod';
 
 import { builtInWeeklyReview, checklistRevision } from './checklist-file.js';

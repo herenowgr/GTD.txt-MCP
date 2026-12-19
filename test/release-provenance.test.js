@@ -6,6 +6,9 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 
 import { collectReleaseProvenance } from '../scripts/release-provenance.mjs';
+import { corePackageNames, coreRelease, coreTarball } from '../scripts/core-release.mjs';
+
+const integrity = 'sha512-' + Buffer.alloc(64).toString('base64');
 
 async function fixture(t) {
   const base = await realpath(tmpdir());
@@ -13,11 +16,7 @@ async function fixture(t) {
   assert.equal(dirname(folder), base);
   t.after(() => rm(folder, { recursive: true, force: true }));
   const mcpRoot = join(folder, 'PlainDo-MCP');
-  const core = 'vendor/plaindo/packages/gtdtxt-core';
-  const caldav = 'vendor/plaindo/packages/caldav-core';
   await mkdir(join(mcpRoot, 'mcpb'), { recursive: true });
-  await mkdir(join(mcpRoot, core), { recursive: true });
-  await mkdir(join(mcpRoot, caldav), { recursive: true });
   const hooks = join(folder, 'empty-hooks');
   await mkdir(hooks);
   const git = (root, ...args) => execFileSync('git', ['-c', `core.hooksPath=${hooks}`, '-c', 'commit.gpgSign=false',
@@ -30,38 +29,47 @@ async function fixture(t) {
   };
   const releaseVersion = '0.1.0-alpha.1';
   const writeJson = (root, path, value) => writeFile(join(root, path), JSON.stringify(value));
-  const dependencies = { 'gtdtxt-core': `file:${core}`, 'caldav-core': `file:${caldav}` };
+  const dependencies = Object.fromEntries(corePackageNames.map((name) => [`@plaindo/${name}`, coreTarball(name)]));
+  const lock = { version: releaseVersion, packages: {
+    '': { version: releaseVersion, dependencies },
+    ...Object.fromEntries(Object.entries(dependencies).map(([name, resolved]) => [
+      `node_modules/${name}`, { version: coreRelease.version, resolved, integrity, license: coreRelease.license },
+    ])),
+  } };
   await Promise.all([
     writeJson(mcpRoot, 'package.json', { version: releaseVersion, dependencies }),
-    writeJson(mcpRoot, 'package-lock.json', { version: releaseVersion, packages: {
-      '': { version: releaseVersion, dependencies },
-      'node_modules/gtdtxt-core': { link: true, resolved: core },
-      'node_modules/caldav-core': { link: true, resolved: caldav },
-      [core]: { version: '0.1.0' },
-      [caldav]: { version: '0.1.0' },
-    } }),
+    writeJson(mcpRoot, 'package-lock.json', lock),
     writeJson(mcpRoot, 'mcpb/manifest.json', { version: releaseVersion }),
-    writeJson(mcpRoot, `${core}/package.json`, { name: 'gtdtxt-core', version: '0.1.0' }),
-    writeJson(mcpRoot, `${caldav}/package.json`, { name: 'caldav-core', version: '0.1.0' }),
   ]);
   git(mcpRoot, 'init', '--quiet', '--template=');
   const options = { mcpRoot, mcpSha: commit(mcpRoot), releaseVersion };
-  return { options, commit, git, writeJson };
+  return { options, commit, writeJson, lock };
 }
 
-test('release provenance identifies the MCP commit, shared package trees and version', async (t) => {
-  const { options, git } = await fixture(t);
+test('release provenance identifies the MCP commit and all three released Core artifacts', async (t) => {
+  const { options } = await fixture(t);
   assert.deepEqual(await collectReleaseProvenance(options), {
     version: options.releaseVersion,
     mcp: { repository: 'herenowgr/PlainDo-MCP', commit: options.mcpSha },
-    core: { upstream: 'herenowgr/PlainDo', snapshot: 'vendor/plaindo', packages: ['gtdtxt-core', 'caldav-core'].map((name) => {
-      const path = `vendor/plaindo/packages/${name}`;
-      return { name, path, version: '0.1.0', tree: git(options.mcpRoot, 'rev-parse', `${options.mcpSha}:${path}`) };
-    }) },
+    core: {
+      ...coreRelease,
+      sourceArchive: `https://codeload.github.com/${coreRelease.repository}/zip/${coreRelease.commit}`,
+      packages: corePackageNames.map((name) => ({
+        name: `@plaindo/${name}`, url: coreTarball(name), version: coreRelease.version, integrity,
+      })),
+    },
   });
   await assert.rejects(collectReleaseProvenance({ ...options, mcpSha: '0'.repeat(40) }), /PlainDo-MCP HEAD does not match/u);
-  await writeFile(join(options.mcpRoot, 'vendor', 'plaindo', 'local-change.txt'), '');
+  await writeFile(join(options.mcpRoot, 'local-change.txt'), '');
   await assert.rejects(collectReleaseProvenance(options), /PlainDo-MCP must have a clean worktree/u);
+});
+
+test('release provenance rejects a Core lock entry with a mismatched release URL', async (t) => {
+  const { options, commit, writeJson, lock } = await fixture(t);
+  lock.packages['node_modules/@plaindo/gtdtxt-dav'].resolved = coreTarball('dav-core');
+  await writeJson(options.mcpRoot, 'package-lock.json', lock);
+  options.mcpSha = commit(options.mcpRoot);
+  await assert.rejects(collectReleaseProvenance(options), /@plaindo\/gtdtxt-dav dependency must match/u);
 });
 
 test('release provenance rejects inconsistent versions and tracked internal files', async (t) => {
@@ -73,4 +81,12 @@ test('release provenance rejects inconsistent versions and tracked internal file
   await writeFile(join(options.mcpRoot, 'BACKLOG.md'), 'Private fixture');
   options.mcpSha = commit(options.mcpRoot);
   await assert.rejects(collectReleaseProvenance(options), /internal or generated file/u);
+});
+
+test('release provenance rejects a Core lock entry with an unexpected license', async (t) => {
+  const { options, commit, writeJson, lock } = await fixture(t);
+  lock.packages['node_modules/@plaindo/gtdtxt-dav'].license = 'UNLICENSED';
+  await writeJson(options.mcpRoot, 'package-lock.json', lock);
+  options.mcpSha = commit(options.mcpRoot);
+  await assert.rejects(collectReleaseProvenance(options), /@plaindo\/gtdtxt-dav dependency must match/u);
 });

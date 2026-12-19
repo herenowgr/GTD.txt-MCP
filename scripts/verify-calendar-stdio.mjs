@@ -57,10 +57,37 @@ test('local HTTPS fixture exercises browser, calendar writes, both transfers, an
   let interruptDelete = false;
   let loseDeleteResponse = false;
   let version = 0;
-  const fixture = createServer({ key: await readFile(key), cert: await readFile(certificate) }, async (req, res) => {
+  const tls = { key: await readFile(key), cert: await readFile(certificate) };
+  let foreignRequests = 0;
+  const secondOrigin = createServer(tls, (_req, res) => {
+    foreignRequests++;
+    res.writeHead(404).end();
+  });
+  secondOrigin.listen(0, '127.0.0.1');
+  await once(secondOrigin, 'listening');
+  t.after(() => { secondOrigin.close(); secondOrigin.closeAllConnections(); });
+  const foreignCalendar = `https://127.0.0.1:${secondOrigin.address().port}/calendar/`;
+
+  const fixture = createServer(tls, async (req, res) => {
     const expectedAuth = req.url?.startsWith(peerEndpoint) ? peerAuth : req.url === restrictedCalendar ? restrictedAuth : auth;
     if (req.headers.authorization !== expectedAuth && !(replacementAuth && expectedAuth === auth && req.headers.authorization === replacementAuth)) {
       res.writeHead(401).end();
+      return;
+    }
+    if (req.method === 'PROPFIND' && req.url === '/redirect/') {
+      res.writeHead(307, { Location: foreignCalendar }).end();
+      return;
+    }
+    if (req.method === 'PROPFIND' && req.url === '/foreign-home/') {
+      res.writeHead(207).end(multistatus(success(req.url, `<c:calendar-home-set><d:href>${foreignCalendar}</d:href></c:calendar-home-set>`)));
+      return;
+    }
+    if (req.method === 'PROPFIND' && req.url === '/forbidden/') {
+      res.writeHead(403).end();
+      return;
+    }
+    if (req.method === 'PROPFIND' && req.url === '/empty/') {
+      res.writeHead(207).end(multistatus(''));
       return;
     }
     if (req.method === 'PROPFIND' && req.url === '/calendar/') {
@@ -134,13 +161,15 @@ test('local HTTPS fixture exercises browser, calendar writes, both transfers, an
   let beforeApproval = () => {};
   const binary = process.env.PLAINDO_TEST_MCP_EXE;
   const bundle = process.env.PLAINDO_TEST_MCPB;
+  const upgradeBinary = process.env.PLAINDO_TEST_MCP_UPGRADE_EXE;
   assert.ok(!(binary && bundle), 'Choose one packaged distribution per run.');
+  assert.ok(!upgradeBinary || (binary && !bundle), 'An executable upgrade requires a starting executable.');
   const unpacked = join(privateState, 'Unpacked PlainDo extension');
   if (bundle) assert.ok(await unpackExtension({ mcpbPath: bundle, outputDir: unpacked, silent: true }));
   const entry = bundle ? join(unpacked, 'dist', 'server.js') : serverEntry;
   const desktopEnvironment = Object.fromEntries(['DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR', 'XDG_DATA_HOME']
     .filter((name) => process.env[name] !== undefined).map((name) => [name, process.env[name]]));
-  async function connect() {
+  async function connect(executable = binary, trustFixture = true) {
     const connection = new Client({ name: 'calendar-acceptance', version: '1.0.0' }, { capabilities: { elicitation: { form: {}, url: {} } } });
     connection.setRequestHandler('elicitation/create', async ({ params }) => {
       assert.equal(params.mode, 'form', 'Calendar settings should return a link without a URL approval prompt.');
@@ -148,9 +177,9 @@ test('local HTTPS fixture exercises browser, calendar writes, both transfers, an
       return approve() ? { action: 'accept', content: { confirm: true } } : { action: 'decline' };
     });
     await connection.connect(new StdioClientTransport({
-      command: binary || process.execPath,
-      args: [...(binary ? [] : [entry]), '--folder', folder, '--timezone', 'Europe/Athens'],
-      env: { ...desktopEnvironment, NODE_EXTRA_CA_CERTS: certificate, PLAINDO_MCP_STATE_DIR: privateState },
+      command: executable || process.execPath,
+      args: [...(executable ? [] : [entry]), '--folder', folder, '--timezone', 'Europe/Athens'],
+      env: { ...desktopEnvironment, NODE_EXTRA_CA_CERTS: trustFixture ? certificate : '', PLAINDO_MCP_STATE_DIR: privateState },
     }));
     return connection;
   }
@@ -172,8 +201,8 @@ test('local HTTPS fixture exercises browser, calendar writes, both transfers, an
   assert.equal(supportDetails.protocol, 'CalDAV over HTTPS');
   assert.deepEqual(supportDetails.unsupported.map(({ provider }) => provider), ['Google Calendar', 'Outlook / Microsoft 365']);
 
-  async function openSettings(args) {
-    const startup = await call('open_calendar_settings', args);
+  async function openSettings(args, connection = client) {
+    const startup = await connection.callTool({ name: 'open_calendar_settings', arguments: args ?? {} });
     assert.equal(startup.structuredContent.status, 'link_ready');
     const link = new URL(startup.content.find(({ type }) => type === 'resource_link').uri);
     assert.equal(startup.structuredContent.url, link.href);
@@ -184,8 +213,8 @@ test('local HTTPS fixture exercises browser, calendar writes, both transfers, an
     assert.match(instructions, /Direct sign-in is unavailable for Google Calendar and Outlook \/ Microsoft 365/u);
     return link;
   }
-  async function openForm({ viaChat = false } = {}) {
-    const link = await openSettings();
+  async function openForm({ viaChat = false, connection = client } = {}) {
+    const link = await openSettings(undefined, connection);
     if (viaChat) link.searchParams.set('utm_source', 'chatgpt.com');
     const page = await fetch(link);
     assert.equal(page.status, 200);
@@ -203,6 +232,15 @@ test('local HTTPS fixture exercises browser, calendar writes, both transfers, an
     const snapshot = await form('claim');
     token = snapshot.token;
     return { form, snapshot, origin: link.origin, page };
+  }
+  const untrusted = await connect(binary, false);
+  try {
+    const setup = await openForm({ connection: untrusted });
+    const refused = await setup.form('test', { endpoint, username: 'fixture', password }, 400);
+    assert.match(refused.message, /certificate could not be verified/u);
+    await setup.form('cancel');
+  } finally {
+    await untrusted.close();
   }
   await status('calendar_setup_status', {}, 'idle');
   const previous = await openSettings({ provider: 'caldav' });
@@ -228,6 +266,16 @@ test('local HTTPS fixture exercises browser, calendar writes, both transfers, an
   }
   assert.match((await form('test', { endpoint: endpoint.replace('https:', 'http:'), username: 'fixture', password }, 400)).message, /HTTPS/u);
   assert.match((await form('test', { endpoint, username: 'fixture', password: 'wrong-password' }, 400)).message, /username and password/u);
+  for (const [path, message] of [
+    ['/forbidden/', /does not have permission/u],
+    ['/empty/', /No CalDAV calendar collection was found/u],
+    ['/redirect/', /different origin/u],
+    ['/foreign-home/', /No CalDAV calendar collection was found/u],
+  ]) {
+    const refused = await form('test', { endpoint: new URL(path, endpoint).href, username: 'fixture', password }, 400);
+    assert.match(refused.message, message, path);
+  }
+  assert.equal(foreignRequests, 0, 'Neither a redirect nor a discovered URL may reach the second origin.');
   const tested = await form('test', { endpoint, username: 'fixture', password });
   assert.ok(!JSON.stringify(tested).includes(password));
   const calendarId = tested.accounts[0].calendars[0].id;
@@ -265,14 +313,50 @@ test('local HTTPS fixture exercises browser, calendar writes, both transfers, an
     },
   }, 'completed');
   assert.equal(resources.size, 0);
-  assert.match(await readFile(join(folder, 'todo.txt'), 'utf8'), /Calendar standup/u);
+  assert.match(await readFile(join(folder, 'todo.txt'), 'utf8'), /Calendar standup.* id:t[0-9]+/u);
   await status('undo_last_change', { preview_only: true }, 'preview');
   await status('undo_last_change', {}, 'undone');
   assert.equal(resources.size, 1);
   await assert.rejects(readFile(join(folder, 'todo.txt')), { code: 'ENOENT' });
   await status('undo_last_change', {}, 'nothing_to_undo');
 
+  for (const destination of ['inbox.txt', 'somedaymaybe.txt', 'reference.txt']) {
+    const change = {
+      direction: 'event_to_task', calendarId, eventId: standup.id, etag: (await today())[0].etag, destination,
+    };
+    const preview = await status('transfer_calendar_item', { request_id: randomUUID(), change, preview_only: true }, 'preview');
+    const taskLine = preview.preview.match(/^Task: (.+)$/mu)?.[1];
+    assert.ok(taskLine);
+    await writeFile(join(folder, destination), taskLine + '\n');
+    const duplicate = await call('transfer_calendar_item', { request_id: randomUUID(), change, preview_only: true });
+    assert.equal(duplicate.structuredContent.code, 'TRANSFER_UNAVAILABLE');
+    assert.match(duplicate.structuredContent.message, /already contains this task/u);
+    assert.equal(resources.size, 1);
+    await rm(join(folder, destination));
+    await status('transfer_calendar_item', { request_id: randomUUID(), change }, 'completed');
+    assert.equal(resources.size, 0);
+    const taskText = await readFile(join(folder, destination), 'utf8');
+    assert.match(taskText, /Calendar standup/u);
+    assert.doesNotMatch(taskText, /\bid:/u);
+    await status('undo_last_change', {}, 'undone');
+    assert.equal(resources.size, 1);
+    await assert.rejects(readFile(join(folder, destination)), { code: 'ENOENT' });
+  }
+
   const todo = join(folder, 'todo.txt');
+  const linked = 'Review the file path:D:/QA/Quarterly%20Notes%2520.txt\r\n';
+  await writeFile(todo, linked);
+  const linkedTask = (await result('list_tasks', { list: 'todo' })).records[0];
+  const blockedTransfer = await call('transfer_calendar_item', {
+    request_id: randomUUID(), preview_only: true, change: {
+      direction: 'task_to_event', source: linkedTask.source, date: '2026-03-29', allDay: true,
+    },
+  });
+  assert.equal(blockedTransfer.structuredContent.code, 'TRANSFER_UNAVAILABLE');
+  assert.match(blockedTransfer.structuredContent.message, /list-only fields, attachments or extra dates and links/u);
+  assert.equal(await readFile(todo, 'utf8'), linked);
+  assert.equal(resources.size, 1);
+
   const original = 'Call the accountant @phone\r\nKeep this item\r\n';
   await writeFile(todo, original);
   const task = (await result('list_tasks', { list: 'todo' })).records[0];
@@ -577,7 +661,7 @@ test('local HTTPS fixture exercises browser, calendar writes, both transfers, an
       assert.equal(afterMove.split(/\r?\n/u).filter((line) => line.includes(title)).length, 1);
       if (title === 'Interrupted delete') {
         await client.close();
-        client = await connect();
+        client = await connect(upgradeBinary);
         const { operations } = await result('list_calendar_transfers', {});
         assert.ok(operations.some(({ requestId: pending, status }) => pending === requestId && status === 'partial'));
         const { form: reconnect, snapshot } = await openForm();

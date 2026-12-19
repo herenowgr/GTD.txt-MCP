@@ -4,8 +4,8 @@ import { join } from 'node:path';
 
 import { acceptedContent } from '@modelcontextprotocol/server';
 import type { McpServer } from '@modelcontextprotocol/server';
-import { checklistItems, decodeWeeklyChecklistReceipt, prepareWeeklyChecklist, uncheckAll, weeklyChecklistReceiptPath, weeklyReview } from 'gtdtxt-core';
-import type { WeeklyChecklistFiles } from 'gtdtxt-core';
+import { checklistItems, decodeWeeklyChecklistReceipt, prepareWeeklyChecklist, uncheckAll, weeklyChecklistReceiptPath, weeklyReview } from '@plaindo/gtdtxt-core';
+import type { WeeklyChecklistFiles } from '@plaindo/gtdtxt-core';
 import { z } from 'zod';
 
 import { requestApproval } from './approval.js';

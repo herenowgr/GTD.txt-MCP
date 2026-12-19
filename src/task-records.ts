@@ -2,8 +2,8 @@ import {
   actionViews, archiveOrigin, attachmentPath, collectionFiles, dependencyIds, displayMetadataValue, emptyCollection,
   isCalendarDate, isChecklistPath, metadataValues, parseRecurrence, readRecords,
   dueDateWarning, recordDueDate, recordEstimateMinutes,
-} from 'gtdtxt-core';
-import type { Collection, CollectionFile, LocatedRecord } from 'gtdtxt-core';
+} from '@plaindo/gtdtxt-core';
+import type { Collection, CollectionFile, LocatedRecord } from '@plaindo/gtdtxt-core';
 import { z } from 'zod';
 
 import { readCollection } from './collection.js';
@@ -64,13 +64,14 @@ export async function actionAvailability(folder: string, rows: LocatedRecord[], 
 }
 
 export function taskRecord(row: LocatedRecord, revision: string | undefined, action?: Action) {
-  const { record } = row;
+  const parsed: LocatedRecord['record'] & { relationshipWarning?: string } = row.record;
+  const { relationshipWarning, ...record } = parsed;
   const ids = metadataValues(row, 'id');
   const parents = metadataValues(row, 'parent');
   const prerequisites = dependencyIds(row);
   const starts = metadataValues(row, 't');
   const dueDate = recordDueDate(row);
-  const warning = [action?.warning, dueDateWarning(row)].filter(Boolean).join(' ');
+  const warning = [...new Set([action?.warning, relationshipWarning, dueDateWarning(row)])].filter(Boolean).join(' ');
   const estimates = recordEstimateMinutes(row);
   const [repeat] = metadataValues(row, 'rec');
   const recurrence = repeat === undefined ? undefined : parseRecurrence(repeat);
@@ -78,7 +79,7 @@ export function taskRecord(row: LocatedRecord, revision: string | undefined, act
     ? repeatDateNote(recurrence.scheduled, starts, metadataValues(row, 'due'))
     : undefined;
   const people = metadataValues(row, 'who').map((value) => displayMetadataValue('who', value));
-  const [horizon] = metadataValues(row, 'h');
+  const [horizon, ...extraHorizons] = metadataValues(row, 'h');
   const urls = metadataValues(row, 'url');
   const links = metadataValues(row, 'file').map((value) => {
     const path = attachmentPath(value);
@@ -86,9 +87,10 @@ export function taskRecord(row: LocatedRecord, revision: string | undefined, act
   });
   const archiveSource = row.file === 'done.txt' ? archiveOrigin(row) : undefined;
   const originalPriorities = metadataValues(row, 'pri');
-  const originalPriority = originalPriorities.length === 1 && /^[A-Z]$/u.test(originalPriorities[0])
+  const legacyPriority = originalPriorities.length === 1 && /^[A-Z]$/u.test(originalPriorities[0])
     ? originalPriorities[0]
     : undefined;
+  const originalPriority = record.priority ?? legacyPriority;
 
   return {
     ...record,
@@ -102,7 +104,7 @@ export function taskRecord(row: LocatedRecord, revision: string | undefined, act
     ...(recurrence ? { recurrence } : {}),
     ...(recurrenceNote ? { recurrenceNote } : {}),
     ...(people.length ? { waitingFor: people } : {}),
-    ...(row.file === 'horizons.txt' && /^[2-5]$/u.test(horizon ?? '') ? { horizon: Number(horizon) } : {}),
+    ...(row.file === 'horizons.txt' && !extraHorizons.length && /^[2-5]$/u.test(horizon ?? '') ? { horizon: Number(horizon) } : {}),
     ...(urls.length ? { urls } : {}),
     ...(links.length ? { fileLinks: links } : {}),
     ...(archiveSource ? { archiveSource } : {}),

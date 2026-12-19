@@ -1,5 +1,5 @@
 import type { StandardSchemaWithJSON } from '@modelcontextprotocol/server';
-import { collectionFiles } from 'gtdtxt-core';
+import { collectionFiles } from '@plaindo/gtdtxt-core';
 import { z } from 'zod';
 
 const file = z.enum(collectionFiles);
@@ -33,6 +33,10 @@ const declined = z.object({ status: z.literal('declined') });
 const path = { path: z.string() };
 const requestId = z.uuid();
 const toolCall = z.object({ tool: z.string(), arguments: z.record(z.string(), z.unknown()) });
+export const recurrenceChoices = z.object({
+  rules: z.array(z.object({ value: z.string(), warning: z.string().optional() })),
+  chooseRule: z.boolean(), projects: strings,
+});
 const closureImpact = z.object({ descendants: count, dependents: count, exclusive: count, members: count, recurrenceWarning: z.string().optional() });
 const affectedFile = z.object({ file: z.string(), state: z.enum(['pending', 'saved', 'conflict', 'busy', 'unreadable']) });
 
@@ -80,6 +84,7 @@ export const toolOutput = {
     kind: z.enum(['context', 'project']), from: z.string(), to: z.string(),
     changedFiles: z.array(z.union([file, z.literal('contexts.txt')])) })])),
   apply_record_lifecycle: output(z.union([declined, z.object({ status: z.literal('unchanged'), activated: count, today: date }),
+    z.object({ status: z.literal('choose_recurrence'), choices: recurrenceChoices }),
     z.object({ status: z.literal('applied'), changedFiles: files, impact: closureImpact.optional(), nextOccurrence: strings.optional(),
       destination: file.optional(), record: z.string().optional(), asCopy: z.boolean().optional(),
       removedSuccessorCount: count.optional(), activated: count.optional(), today: date.optional() })])),

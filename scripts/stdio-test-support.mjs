@@ -6,7 +6,7 @@ import { after } from 'node:test';
 
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
-import { collectionFiles } from 'gtdtxt-core';
+import { collectionFiles } from '@plaindo/gtdtxt-core';
 import { testStorageBase } from './test-storage.mjs';
 
 const server = fileURLToPath(new URL('../dist/server.js', import.meta.url));
@@ -67,13 +67,13 @@ export async function copyExamples(t) {
   };
 }
 
-export async function connectToCollection(t, folder, onApproval, nodeOptions = [], state = localState) {
+export async function connectToCollection(t, folder, onApproval, nodeOptions = [], state = localState, entry = server) {
   const options = onApproval ? { capabilities: { elicitation: { form: {} } } } : undefined;
   const client = new Client({ name: 'gtdtxt-mcp-test', version: '0.1.0' }, options);
   if (onApproval) client.setRequestHandler('elicitation/create', onApproval);
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args: [...nodeOptions, server, '--folder', folder, '--timezone', 'Europe/Athens'],
+    args: [...nodeOptions, entry, '--folder', folder, '--timezone', 'Europe/Athens'],
     env: { GTDTXT_STATE_DIR: state },
   });
   t.after(() => client.close());

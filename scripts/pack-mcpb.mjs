@@ -42,16 +42,6 @@ try {
     if (supplemental) await copyFile(supplemental, join(destination, 'LICENSE'));
   }
 
-  for (const core of ['gtdtxt-core', 'caldav-core']) {
-    const source = await realpath(join(root, 'node_modules', core));
-    const destination = join(stage, 'node_modules', core);
-    await mkdir(destination, { recursive: true });
-    for (const entry of ['package.json', 'dist']) {
-      await cp(join(source, entry), join(destination, entry), { recursive: true });
-    }
-    await copyFile(join(root, 'vendor', 'plaindo', 'LICENSE'), join(destination, 'LICENSE'));
-  }
-
   const output = values.output ? resolve(root, values.output) : join(root, 'dist', `${manifest.name}-${manifest.version}.mcpb`);
   assert.ok(await packExtension({ extensionPath: stage, outputPath: output, silent: true }), 'MCPB packing failed.');
   console.log(`Created ${relative(root, output)}`);

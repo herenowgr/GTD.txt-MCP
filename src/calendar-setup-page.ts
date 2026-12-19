@@ -112,10 +112,12 @@ button:hover { background: var(--hover); }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .footer { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); }
 .calendar-row {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px;
   min-height: 42px; padding: 6px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere;
 }
-.calendar-row span:last-child { color: var(--quiet); font-size: .8rem; }
+.calendar-visibility { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.calendar-access { color: var(--quiet); font-size: .8rem; }
+.calendar-mode { margin-left: 26px; width: calc(100% - 26px); }
 .account-actions { margin-top: 12px; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 #status { margin-bottom: 14px; color: var(--accent); }
@@ -198,13 +200,16 @@ function render(state) {
       : 'Reconnect to use these calendars';
     section.append(heading, connection);
     for (const calendar of account.calendars) {
+      const row = document.createElement('div');
+      row.className = 'calendar-row';
       const label = document.createElement('label');
-      label.className = 'calendar-row';
+      label.className = 'calendar-visibility';
       const checkbox = document.createElement('input');
       const name = document.createElement('span');
       const access = document.createElement('span');
       name.textContent = calendar.name;
-      access.textContent = calendar.access;
+      access.className = 'calendar-access';
+      access.textContent = 'Server: ' + calendar.access;
       checkbox.type = 'checkbox';
       checkbox.checked = calendar.active;
       checkbox.addEventListener('change', () => perform(async () => {
@@ -216,7 +221,22 @@ function render(state) {
         }
       }));
       label.append(checkbox, name, access);
-      section.append(label);
+      const mode = document.createElement('select');
+      mode.className = 'calendar-mode';
+      mode.setAttribute('aria-label', 'Access mode for ' + calendar.name + ' - ' + account.label);
+      mode.add(new Option('Respect calendar permissions', 'read-write'));
+      mode.add(new Option('Force read-only', 'read-only'));
+      mode.value = calendar.mode;
+      mode.addEventListener('change', () => perform(async () => {
+        try {
+          render(await post('mode', { id: calendar.id, mode: mode.value }));
+        } catch (error) {
+          mode.value = calendar.mode;
+          throw error;
+        }
+      }));
+      row.append(label, mode);
+      section.append(row);
       if (calendar.active && calendar.writable) defaultCalendar.add(new Option(calendar.name + ' — ' + account.label, calendar.id));
     }
     const actions = document.createElement('div');

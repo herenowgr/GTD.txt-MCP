@@ -4,7 +4,7 @@ import { dirname, join, relative } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { availableChecklistPath, checklistEntries, checklistFolder, checklistItems, checklistName,
-  isTemplatePath, setChecked, templateCopy, templateFolder, uncheckedTemplateText, weeklyReviewTemplate } from 'gtdtxt-core';
+  isTemplatePath, setChecked, templateCopy, templateFolder, uncheckedTemplateText, weeklyReviewTemplate } from '@plaindo/gtdtxt-core';
 
 import { isLiteralCollectionPath } from './collection-path.js';
 import { acquireCollectionLock } from './collection-lock.js';

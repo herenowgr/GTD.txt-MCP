@@ -4,8 +4,8 @@ import { collectionRoot } from './verified-files.js';
 import { acceptedContent } from '@modelcontextprotocol/server';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { activateTicklers, archiveClosedRecord, archiveOrigin, canRestoreAsDuplicate, closeRecordChange, closureImpact,
-  collectionFiles, dependencyIds, isCalendarDate, metadataValues, parseDocument, readRecords, restoreRecord, unchangedSuccessor } from 'gtdtxt-core';
-import type { Collection, CollectionFile, LocatedRecord, OccurrenceProof } from 'gtdtxt-core';
+  collectionFiles, dependencyIds, isCalendarDate, metadataValues, parseDocument, readRecords, restoreRecord, unchangedSuccessor } from '@plaindo/gtdtxt-core';
+import type { Collection, CollectionFile, LocatedRecord, OccurrenceProof } from '@plaindo/gtdtxt-core';
 import { z } from 'zod';
 
 import { requestApproval } from './approval.js';
@@ -18,12 +18,18 @@ import { loadTaskCollection } from './task-records.js';
 import { runWriteJournal, savedOccurrenceProofs, writeIdentity } from './write-journal.js';
 import type { JournalResult } from './write-journal.js';
 import { toolOutput } from './tool-output.js';
+import type { recurrenceChoices } from './tool-output.js';
 
+const closureFields = {
+  source: recordSource, date: z.string().refine(isCalendarDate).optional(),
+  descendants: z.enum(['complete', 'cancel']).optional(), cancel_project_only: z.boolean().optional(),
+};
 const actionSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.enum(['complete', 'cancel']), source: recordSource,
-    date: z.string().refine(isCalendarDate).optional(), descendants: z.enum(['complete', 'cancel']).optional(),
-    cancel_project_only: z.boolean().optional(),
-  }),
+  z.strictObject({ kind: z.literal('complete'), ...closureFields, recurrence: z.strictObject({
+    rule: z.string().nullable().optional().describe('A recorded repeat value, or null to complete without repeating.'),
+    project: z.string().min(1).nullable().optional().describe('A recorded project tag without +, or null to repeat without a project.'),
+  }).optional() }),
+  z.strictObject({ kind: z.literal('cancel'), ...closureFields }),
   z.strictObject({ kind: z.literal('archive'), source: recordSource }),
   z.strictObject({ kind: z.literal('restore'), source: archiveSource,
     as_copy: z.boolean().optional().describe('Create a separate non-repeating action and keep the archive and successor. Only for a completed recurring occurrence.') }),
@@ -32,6 +38,8 @@ const actionSchema = z.discriminatedUnion('kind', [
 const confirm = z.object({ confirm: z.boolean().describe('Apply the displayed record changes.') });
 type Action = z.infer<typeof actionSchema>;
 type Plan = CollectionWrite & { preview: string; details: Record<string, unknown> };
+type Choices = z.infer<typeof recurrenceChoices>;
+type RecurrenceRequest = { status: 'choose_recurrence'; choices: Choices };
 
 class LifecycleError extends Error {
   constructor(readonly code: string, message: string) { super(message); }
@@ -106,7 +114,7 @@ async function prepareRestore(root: string, before: Collection, action: Extract<
   return { ...plan, preview: collectionPreview(plan, summary), details: { destination, record: restored, asCopy, removedSuccessorCount: successorCount } };
 }
 
-async function prepare(root: string, before: Collection, action: Action, today: string): Promise<Plan | undefined> {
+async function prepare(root: string, before: Collection, action: Action, today: string): Promise<Plan | RecurrenceRequest | undefined> {
   if (action.kind === 'restore') return prepareRestore(root, before, action, today);
   if (action.kind === 'activate_ticklers') {
     const result = activateTicklers(before, today);
@@ -122,18 +130,36 @@ async function prepare(root: string, before: Collection, action: Action, today: 
   }
 
   const completedOn = action.date ?? today;
-  const impact = closureImpact(before, selection, action.kind === 'complete' ? completedOn : undefined);
+  const impact: ReturnType<typeof closureImpact> & { recurrenceChoices?: Choices } =
+    closureImpact(before, selection, action.kind === 'complete' ? completedOn : undefined);
   if (impact.descendants && !action.descendants) {
     throw new LifecycleError('SUBTASK_CHOICE_REQUIRED', `${impact.descendants} open subtask(s). Specify how to close them before previewing.`);
   }
-  const outcome = action.kind === 'complete' ? 'completed' : 'cancelled';
-  const result = closeRecordChange(before, selection, {
+  const recurrence = action.kind === 'complete' ? action.recurrence : undefined;
+  if (recurrence && !Object.hasOwn(impact, 'recurrenceChoices')) {
+    throw new LifecycleError('RECURRENCE_CHOICE_UNAVAILABLE', 'Explicit repeat choices require the revised Core package.');
+  }
+  const { recurrenceChoices: choices, ...effects } = impact;
+  const selected = choices?.rules.find(({ value }) => value === recurrence?.rule) ??
+    (recurrence?.rule === undefined && !choices?.chooseRule ? choices?.rules[0] : undefined);
+  if (choices && recurrence?.rule !== null && (
+    choices.chooseRule && recurrence?.rule === undefined ||
+    selected && !selected.warning && choices.projects.length > 0 && recurrence?.project === undefined
+  )) return { status: 'choose_recurrence', choices };
+
+  const outcome = action.kind === 'complete' ? 'completed' as const : 'cancelled' as const;
+  const options = {
     outcome, date: completedOn, descendants: action.descendants, cancelExclusive: action.cancel_project_only,
-  });
+    recurrence,
+  };
+  const result = closeRecordChange(before, selection, options);
+  const recurrenceWarning = recurrence?.rule === null ? 'No next occurrence will be created.' :
+    selected?.warning ?? effects.recurrenceWarning;
   const summary = `${action.kind === 'complete' ? 'Complete' : 'Cancel'} this record?\n\n` +
     `Open subtasks: ${impact.descendants}. Open dependents: ${impact.dependents}.` +
-    (impact.recurrenceWarning ? `\n${impact.recurrenceWarning}` : '');
-  const plan = makePlan(before, result.collection, 'done.txt', file, summary, { impact, nextOccurrence: result.proof?.next });
+    (recurrenceWarning ? `\n${recurrenceWarning}` : '');
+  const plan = makePlan(before, result.collection, 'done.txt', file, summary,
+    { impact: { ...effects, recurrenceWarning }, nextOccurrence: result.proof?.next });
   return { ...plan, occurrenceProof: result.proof };
 }
 
@@ -152,7 +178,7 @@ type Pending = { fingerprint: string; root: string; plan: Plan; key: string; res
 export function registerRecordLifecycle(server: McpServer, folder: string, formatter: Intl.DateTimeFormat): void {
   const requests = new Map<string, Pending>();
   server.registerTool('apply_record_lifecycle', {
-    description: 'Complete or cancel a record, archive a closed record, restore from done.txt, or move due Ticklers to Inbox. Restore requires a recent archived source. Ask before requesting a separate copy of a recurring occurrence. The user approves the collection changes. Reuse the same request ID to retry.',
+    description: 'Complete or cancel a record, archive a closed record, restore from done.txt, or move due Ticklers to Inbox. When the result is choose_recurrence, ask the user for any missing repeat or project choice using the options returned by the tool. They can also complete without repeating. Submit the user’s choice to obtain the approval preview. Restore requires a recent archived source. Ask before requesting a separate copy of a recurring occurrence. The user approves the collection changes. Reuse the same request ID to retry.',
     inputSchema: z.strictObject({ request_id: z.uuid(), action: actionSchema }),
     outputSchema: toolOutput.apply_record_lifecycle,
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
@@ -172,6 +198,7 @@ export function registerRecordLifecycle(server: McpServer, folder: string, forma
         request = requests.get(identity.key);
         if (!request) {
           if (!plan) return reply({ status: 'unchanged', activated: 0, today });
+          if ('status' in plan) return reply(plan);
           request = { fingerprint, root, plan, key: randomUUID() };
           requests.set(identity.key, request);
         }

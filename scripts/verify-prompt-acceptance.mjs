@@ -4,12 +4,12 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { closeRecord } from '../../PlainDo App/src/application/recordLifecycle.ts';
-import { draftRecordLine, saveRecord } from '../../PlainDo App/src/application/recordEditor.ts';
-import { readRecords } from '../../PlainDo App/src/core/models/collection.ts';
+import { closeRecord } from '../../PlainDo-app/src/application/recordLifecycle.ts';
+import { draftRecordLine, saveRecord } from '../../PlainDo-app/src/application/recordEditor.ts';
+import { readRecords } from '../../PlainDo-app/src/core/models/collection.ts';
 import { connectToCollection, copyExamples } from './stdio-test-support.mjs';
 
-const guide = await readFile(new URL('../PROMPT_ACCEPTANCE.md', import.meta.url), 'utf8');
+const guide = await readFile(new URL('../docs/prompt-acceptance.md', import.meta.url), 'utf8');
 const prompts = new Map(guide.split(/^## /mu).slice(1).map((section) => [
   section.split(/\r?\n/u, 1)[0].trim(),
   [...section.matchAll(/^> (.+)$/gmu)].map((match) => match[1]),
@@ -64,7 +64,7 @@ test('prompt acceptance: start and resume the Weekly Review', { timeout: 15_000 
   await replay(t, 'Weekly Review', fixture, [
     { tools: ['weekly_review'], run: async (call) => {
       current = await call('weekly_review');
-      assert.equal(current.nextItem.text, 'Empty the inbox');
+      assert.equal(current.nextItem.text, 'Gather loose papers, notes and receipts into your Inbox');
       assert.equal(current.progress.checked, 0);
       assert.equal(current.path, reviewPath);
       await grade(fixture, {}, true);
@@ -76,7 +76,7 @@ test('prompt acceptance: start and resume the Weekly Review', { timeout: 15_000 
     { tools: ['weekly_review'], run: async (call, restart) => {
       await restart();
       const resumed = await call('weekly_review');
-      assert.equal(resumed.nextItem.text, 'Review the calendar');
+      assert.equal(resumed.nextItem.text, 'Process your Inbox to zero');
       assert.equal(resumed.nextItem.checked, false);
       assert.equal(resumed.progress.checked, 1);
       await grade(fixture, checked, true);

@@ -1,6 +1,6 @@
-import { CalDavError, discoverCalendars } from 'caldav-core/discovery';
-import type { CalendarTransport } from 'caldav-core/discovery';
-import type { EventTransport } from 'caldav-core/events';
+import { createDavClient } from '@plaindo/dav-core';
+import { CalDavError, discoverCalendars } from '@plaindo/dav-core/discovery';
+import type { EventTransport } from '@plaindo/dav-core/events';
 
 export type CalDavLogin = { endpoint: string; username: string; password: string };
 
@@ -56,22 +56,29 @@ export function calDavTransport(login: CalDavLogin, send: typeof fetch = fetch) 
   }
   const authorization = 'Basic ' + Buffer.from(login.username + ':' + login.password).toString('base64');
 
-  async function request(url: string, method: string, headers: HeadersInit, body?: string) {
-    const target = calendarAddress(url, endpoint);
+  const guardedFetch = (allowDiscoveryRedirect: boolean): typeof fetch => async (url, init) => {
+    const target = calendarAddress(String(url), endpoint);
     const signal = AbortSignal.timeout(15_000);
-    const requestHeaders = new Headers(headers);
-    requestHeaders.set('Authorization', authorization);
-    if (body !== undefined) requestHeaders.set('Content-Type', method === 'PUT'
-      ? 'text/calendar; charset=utf-8' : 'application/xml; charset=utf-8');
+    const headers = new Headers(init?.headers);
+    if (init?.method === 'PROPFIND' || init?.method === 'REPORT') {
+      headers.set('Content-Type', 'application/xml; charset=utf-8');
+    }
     try {
-      const response = await send(target, { method, headers: requestHeaders, body, redirect: 'manual', signal });
+      const response = await send(target, { ...init, headers, redirect: 'manual', signal });
+      const responseHeaders = new Headers(response.headers);
       if (redirects.has(response.status)) {
         await response.body?.cancel();
         const location = response.headers.get('Location');
-        return { status: response.status, location: location ? calendarAddress(location, target).href : undefined };
+        if (location) {
+          responseHeaders.set('Location', calendarAddress(location, target).href);
+          if (!allowDiscoveryRedirect) {
+            throw new CalDavError('The calendar request was redirected. Rediscover the calendar and try again.');
+          }
+        }
+        return new Response(null, { status: response.status, headers: responseHeaders });
       }
       const text = await responseText(response);
-      return { status: response.status, text, etag: response.headers.get('ETag') ?? undefined };
+      return new Response(text || null, { status: response.status, statusText: response.statusText, headers: responseHeaders });
     } catch (error) {
       if (error instanceof CalDavError) throw error;
       if (signal.aborted) throw new CalDavError('The CalDAV server timed out.');
@@ -79,24 +86,19 @@ export function calDavTransport(login: CalDavLogin, send: typeof fetch = fetch) 
       if (code && tlsFailures.has(code)) throw new CalDavError('The CalDAV server certificate could not be verified.');
       throw new CalDavError('Could not reach the CalDAV server.');
     }
-  }
+  };
 
-  const discovery: CalendarTransport = ({ url, depth, body }) =>
-    request(url, 'PROPFIND', { Depth: String(depth) }, body);
+  const headers = { Authorization: authorization };
+  const { calendarTransport } = createDavClient(endpoint.href, { fetch: guardedFetch(true), headers });
+  const { eventTransport } = createDavClient(endpoint.href, { fetch: guardedFetch(false), headers });
   const events: EventTransport = async (event) => {
     calendarAddress(event.calendar, endpoint);
-    const headers = new Headers();
-    if (event.method === 'REPORT') headers.set('Depth', '1');
-    if (event.method === 'PROPFIND') headers.set('Depth', '0');
-    if (event.etag) headers.set('If-Match', event.etag);
-    if (event.method === 'PUT' && event.create) headers.set('If-None-Match', '*');
-    const response = await request(event.url, event.method, headers, 'body' in event ? event.body : undefined);
-    if (response.location) throw new CalDavError('The calendar request was redirected. Rediscover the calendar and try again.');
-    return response;
+    calendarAddress(event.url, endpoint);
+    return eventTransport(event);
   };
   return {
     discover: async () => {
-      const calendars = await discoverCalendars(endpoint.href, discovery);
+      const calendars = await discoverCalendars(endpoint.href, calendarTransport);
       for (const { url } of calendars) calendarAddress(url, endpoint);
       return calendars;
     },

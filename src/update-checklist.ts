@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { acceptedContent } from '@modelcontextprotocol/server';
 import type { McpServer } from '@modelcontextprotocol/server';
-import { appendChecklistItem, checklistEntries, checklistItems, isChecklistPath, isTemplatePath, uncheckAll } from 'gtdtxt-core';
+import { appendChecklistItem, checklistEntries, checklistItems, isChecklistPath, isTemplatePath, uncheckAll } from '@plaindo/gtdtxt-core';
 import { z } from 'zod';
 
 import { requestApproval } from './approval.js';

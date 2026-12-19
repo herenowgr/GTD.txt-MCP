@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { acceptedContent } from '@modelcontextprotocol/server';
 import type { McpServer } from '@modelcontextprotocol/server';
-import { attachmentPath, changeRecordFileLink, collectionFiles, draftRecordLine, FieldError, isTemplatePath, parseDocument, saveRecord } from 'gtdtxt-core';
+import { attachmentPath, changeRecordFileLink, collectionFiles, draftRecordLine, FieldError, isTemplatePath, parseDocument, saveRecord } from '@plaindo/gtdtxt-core';
 import { z } from 'zod';
 
 import { requestApproval } from './approval.js';

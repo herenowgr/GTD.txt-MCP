@@ -4,7 +4,7 @@ import { dirname, join, relative } from 'node:path';
 
 import { acceptedContent } from '@modelcontextprotocol/server';
 import type { McpServer } from '@modelcontextprotocol/server';
-import { contextsFile, isSavedContext, readContexts, uniqueContexts, updateContextsText } from 'gtdtxt-core';
+import { contextsFile, isSavedContext, readContexts, uniqueContexts, updateContextsText } from '@plaindo/gtdtxt-core';
 import { z } from 'zod';
 
 import { requestApproval } from './approval.js';
@@ -15,6 +15,7 @@ import { loadTaskRecords } from './task-records.js';
 import { acquireCollectionLock } from './collection-lock.js';
 import { collectionRoot } from './verified-files.js';
 import { toolOutput } from './tool-output.js';
+import { WindowsAccessError } from './windows-acl.js';
 
 const context = z.string().trim().transform((value) => value.replace(/^@/u, ''))
   .refine((value) => isSavedContext(value) && !value.startsWith('@'), 'Use one saved context name.');
@@ -125,7 +126,11 @@ export function registerWriteCollectionFile(server: McpServer, folder: string): 
       }
       if (saved !== 'updated') return reply({ code: saved === 'busy' ? 'FILE_BUSY' : 'FILE_CONFLICT', message: 'Read the file before retrying.' }, true);
       return reply({ status: before ? 'updated' : 'created', path, revision: fileRevision(bytes) });
-    } catch {
+    } catch (error) {
+      if (error instanceof WindowsAccessError) {
+        return reply({ code: 'WINDOWS_WRITE_ACCESS_FAILED', path,
+          message: `${error.message} Check the collection's Windows permissions and read the file before retrying. Do not bypass the access checks.` }, true);
+      }
       return reply({ code: 'COLLECTION_FILE_WRITE_FAILED', message: 'Could not confirm the write. Read the file before retrying.' }, true);
     }
   });

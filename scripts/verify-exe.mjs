@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
+import { corePackageNames, coreRelease } from './core-release.mjs';
 import { verifyPackagedCapture, verifyPackagedChecklist } from './verify-packaged-write.mjs';
 import { testStorageBase } from './test-storage.mjs';
 
@@ -24,6 +25,22 @@ test('the copied executable serves the advertised tools without Node.js on PATH'
     const artifact = process.env.GTDTXT_EXE_UNDER_TEST || fileURLToPath(new URL(`../dist/${filename}`, import.meta.url));
     await copyFile(artifact, executable);
     if (!windows) await chmod(executable, 0o755);
+
+    t.diagnostic('Checking the project and pinned Core license files embedded in the executable');
+    const binary = await readFile(executable);
+    const projectLicense = await readFile(new URL('../LICENSE', import.meta.url));
+    assert.ok(binary.includes('PlainDo-MCP-LICENSE') && projectLicense.length > 0 && binary.includes(projectLicense),
+      'The executable must embed the PlainDo-MCP license.');
+    for (const name of corePackageNames) {
+      const packageRoot = new URL(`../node_modules/@plaindo/${name}/`, import.meta.url);
+      const manifest = JSON.parse(await readFile(new URL('package.json', packageRoot), 'utf8'));
+      assert.equal(manifest.version, coreRelease.version);
+      assert.equal(manifest.license, coreRelease.license);
+      const license = await readFile(new URL('LICENSE', packageRoot));
+      assert.ok(binary.includes(`${name}-LICENSE`) && license.length > 0 && binary.includes(license),
+        `The executable must embed the @plaindo/${name} license.`);
+    }
+
     const env = {
       PATH: temp,
       GTDTXT_STATE_DIR: join(temp, 'trusted-state'),

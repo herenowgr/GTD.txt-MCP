@@ -49,7 +49,9 @@ test('calendar settings keep credential references, recover failed changes, and 
   const id = randomBytes(32).toString('hex');
   const account = (password, credentialRef) => {
     const login = { endpoint: 'https://calendar.example.test/', username: 'test-account', password };
-    return { id, revision: freshKey(), credentialRef, login, calendars: [], transport: calDavTransport(login) };
+    return { id, revision: freshKey(), credentialRef, login, calendars: [
+      { url: 'https://calendar.example.test/work/', name: 'Work', access: 'writable', visible: true, mode: 'read-only' },
+    ], transport: calDavTransport(login) };
   };
 
   const first = account(randomUUID(), freshKey());
@@ -57,6 +59,7 @@ test('calendar settings keep credential references, recover failed changes, and 
   const sessionOnly = account(randomUUID());
   await save([sessionOnly], null);
   let loaded = await load();
+  assert.equal(loaded.state.accounts[0].calendars[0].mode, 'read-only');
   assert.equal(loaded.state.accounts[0].login.password, '');
   assert.equal(vault.size, 0);
   await save([first], loaded.revision);

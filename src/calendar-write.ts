@@ -1,17 +1,17 @@
 import { randomUUID } from 'node:crypto';
-import { CalDavError } from 'caldav-core/discovery';
+import { CalDavError } from '@plaindo/dav-core/discovery';
 
 import { acceptedContent } from '@modelcontextprotocol/server';
 import type { McpServer } from '@modelcontextprotocol/server';
 import {
   calendarOccurrences, calendarSearchEntries, editCalendarEvent, emptyEventDraft, newCalendarEvent, offsetDays,
-} from 'caldav-core/calendar';
-import type { EventDraft, EventResource } from 'caldav-core/calendar';
+} from '@plaindo/dav-core/calendar';
+import type { EventDraft, EventResource } from '@plaindo/dav-core/calendar';
 import {
   calendarEventUrl, changeCalendarEvent, createCalendarEvent, matchesOpenXchangeWrite, readCalendarEvent, sameCalendarData,
-} from 'caldav-core/events';
-import type { EventTransport } from 'caldav-core/events';
-import { isCalendarDate } from 'gtdtxt-core';
+} from '@plaindo/dav-core/events';
+import type { EventTransport } from '@plaindo/dav-core/events';
+import { isCalendarDate } from '@plaindo/gtdtxt-core';
 import { z } from 'zod';
 
 import { requestApproval } from './approval.js';

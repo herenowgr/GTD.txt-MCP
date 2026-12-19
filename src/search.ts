@@ -1,5 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/server';
-import { collectionFiles, foldSearchText, searchTerms, selectViewRows } from 'gtdtxt-core';
+import { collectionFiles, foldSearchText, searchTerms, selectViewRows } from '@plaindo/gtdtxt-core';
 import { z } from 'zod';
 
 import { collectionDate } from './collection-date.js';

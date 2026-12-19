@@ -1,4 +1,4 @@
-import { parseDocument } from 'gtdtxt-core';
+import { parseDocument } from '@plaindo/gtdtxt-core';
 
 export const inboxFile = 'inbox.txt';
 

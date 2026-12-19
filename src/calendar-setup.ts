@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { getAsset, isSea } from 'node:sea';
 
-import { CalDavError } from 'caldav-core/discovery';
+import { CalDavError } from '@plaindo/dav-core/discovery';
 import { z } from 'zod';
 
 import { calendarEntries, connectCalendarAccount, publicCalendar } from './calendar-accounts.js';
@@ -21,6 +21,7 @@ const setupRequest = z.discriminatedUnion('operation', [
     rememberPassword: z.boolean().optional(),
   }),
   z.strictObject({ operation: z.literal('visibility'), id: z.string().length(64), active: z.boolean() }),
+  z.strictObject({ operation: z.literal('mode'), id: z.string().length(64), mode: z.enum(['read-write', 'read-only']) }),
   z.strictObject({ operation: z.literal('default'), id: z.string().length(64).nullable() }),
   z.strictObject({ operation: z.literal('remove'), id: z.string().length(64) }),
   z.strictObject({ operation: z.literal('forget'), id: z.string().length(64) }),
@@ -174,6 +175,10 @@ export async function openCalendarSetup(
         const match = calendarEntries(state).find(({ summary }) => summary.id === input.id);
         if (!match) throw new CalDavError('The calendar no longer exists.');
         match.calendar.visible = input.active;
+      } else if (input.operation === 'mode') {
+        const match = calendarEntries(state).find(({ summary }) => summary.id === input.id);
+        if (!match) throw new CalDavError('The calendar no longer exists.');
+        match.calendar.mode = input.mode;
       } else if (input.operation === 'default') {
         if (input.id && !calendarEntries(state).some(({ summary }) => summary.id === input.id && summary.active && summary.writable)) {
           throw new CalDavError('Choose an active calendar with write access.');

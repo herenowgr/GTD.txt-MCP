@@ -9,6 +9,7 @@ import { parseArgs } from 'node:util';
 
 import { build } from 'esbuild';
 import { inject } from 'postject';
+import { corePackageNames } from './core-release.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const { values } = parseArgs({ options: {
@@ -17,7 +18,7 @@ const { values } = parseArgs({ options: {
   'macos-runtime': { type: 'string' },
   ldid: { type: 'string' },
 } });
-const nodeVersion = '24.14.0';
+const nodeVersion = '26.15.1';
 if (process.versions.node !== nodeVersion) {
   throw new Error(`Build the executable with Node.js ${nodeVersion}.`);
 }
@@ -68,7 +69,7 @@ try {
     entryPoints: [join(root, 'dist', 'server.js')],
     bundle: true,
     platform: 'node',
-    target: 'node24',
+    target: 'node26',
     format: 'cjs',
     outfile: script,
     metafile: true,
@@ -86,8 +87,8 @@ try {
     assets: {
       ...Object.fromEntries(setupFiles.map((name) => [name, join(setupAssets, name)])),
       'PlainDo-MCP-LICENSE': join(root, 'LICENSE'),
-      'gtdtxt-core-LICENSE': join(root, 'vendor', 'plaindo', 'LICENSE'),
-      'caldav-core-LICENSE': join(root, 'vendor', 'plaindo', 'LICENSE'),
+      ...Object.fromEntries(corePackageNames.map((name) =>
+        [`${name}-LICENSE`, join(root, 'node_modules', '@plaindo', name, 'LICENSE')])),
     },
   }));
   execFileSync(process.execPath, ['--experimental-sea-config', config], { stdio: 'inherit' });

@@ -3,14 +3,15 @@ import { join } from 'node:path';
 
 import { acceptedContent } from '@modelcontextprotocol/server';
 import type { McpServer } from '@modelcontextprotocol/server';
-import { calendarSearchEntries, isTransferableCalendarEvent, newCalendarEvent } from 'caldav-core/calendar';
-import { calendarEventUrl, readCalendarEvent, sameCalendarData } from 'caldav-core/events';
-import { canMoveCalendarEvent } from 'caldav-core/moves';
+import { calendarSearchEntries, isTransferableCalendarEvent, newCalendarEvent } from '@plaindo/dav-core/calendar';
+import { calendarEventUrl, readCalendarEvent, sameCalendarData } from '@plaindo/dav-core/events';
+import { canMoveCalendarEvent } from '@plaindo/dav-core/moves';
 import {
   calendarFieldLoss, checkRemovedRecord, confirmCalendarDestination, eventDraftForRecord, listDraftForEvent,
   matchesTransferDestination, matchingRecord, removeVerifiedCalendarSource, transferableRecord,
-} from 'caldav-core/transfers';
-import { deleteRecord, emptyCollection, isCalendarDate, parseRecord, readRecords, saveRecord } from 'gtdtxt-core';
+} from '@plaindo/gtdtxt-dav';
+import { deleteRecord, emptyCollection, indexIdentities, isCalendarDate, parseRecord, readRecords, saveRecord } from '@plaindo/gtdtxt-core';
+import { newRecordId } from '@plaindo/gtdtxt-core/rules/relationships';
 import { z } from 'zod';
 
 import { requestApproval } from './approval.js';
@@ -160,18 +161,22 @@ async function previewTransfer(
     throw new Error('Use plain task title text without GTD.txt tags, dates, or metadata.');
   }
   const description = listDraftForEvent({ ...occurrence, title: change.title ?? occurrence.title });
-  const raw = `${description} id:${id}`;
-  const saved = saveRecord(collection, { destination: change.destination, raw });
-  const result = readRecords(saved).find((row) => row.file === change.destination &&
-    row.record.metadata.some(({ key, value }) => key === 'id' && value === id));
-  if (!result) throw new Error('The destination task could not be identified.');
+  const { destination } = change;
+  const destinationText = collection[destination];
+  const raw = destination === 'todo.txt'
+    ? `${description} id:${newRecordId(indexIdentities(readRecords(collection)).isReserved, destination)}`
+    : description;
+  if (matchingRecord(destinationText, { record: { file: destination, raw } })) {
+    throw new Error('The destination list already contains this task. Choose a different title or list.');
+  }
+  saveRecord(collection, { destination, raw });
+  const revision = fileRevision(destinationText);
   return {
     ...base, direction: change.direction, source,
-    destination: { file: change.destination, raw: result.raw, revision: fileRevision(collection[change.destination]),
-      before: await snapshotList(root, change.destination, fileRevision(collection[change.destination])) },
+    destination: { file: destination, raw, revision, before: await snapshotList(root, destination, revision) },
     preview: [
-      `Move “${title}” from ${origin.summary.name} (${origin.summary.account}) to ${change.destination}?`,
-      timing, `Task: ${result.raw}`,
+      `Move “${title}” from ${origin.summary.name} (${origin.summary.account}) to ${destination}?`,
+      timing, `Task: ${raw}`,
       'Preserves calendar details as task text. The task has no scheduled time or due date. Removes the verified original event.',
     ].join('\n'),
   };

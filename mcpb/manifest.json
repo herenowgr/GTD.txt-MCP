@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "plaindo-mcp",
   "display_name": "PlainDo-MCP",
-  "version": "0.1.0-beta.9",
+  "version": "0.1.0-beta.10",
   "license": "MIT",
   "description": "Find next actions, update records with approval, and track checklist progress in a local GTD.txt collection.",
   "author": {
@@ -22,7 +22,7 @@
   "compatibility": {
     "platforms": ["win32", "linux", "darwin"],
     "runtimes": {
-      "node": ">=20"
+      "node": "^22.18.0 || >=24.0.0"
     }
   },
   "user_config": {

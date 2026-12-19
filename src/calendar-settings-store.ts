@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { CalDavError } from 'caldav-core/discovery';
+import { CalDavError } from '@plaindo/dav-core/discovery';
 import { z } from 'zod';
 
 import type { CalendarState } from './calendar-accounts.js';

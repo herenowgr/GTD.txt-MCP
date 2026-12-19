@@ -1,7 +1,7 @@
 import { realpath } from 'node:fs/promises';
 import { extname, isAbsolute, join, relative, sep } from 'node:path';
 
-import { normalizeAttachmentPath } from 'gtdtxt-core';
+import { normalizeAttachmentPath } from '@plaindo/gtdtxt-core';
 
 const textExtensions = new Set(['.txt', '.text', '.md', '.markdown', '.csv', '.tsv', '.log', '.json', '.yaml', '.yml', '.org', '.rst']);
 const writeArtifact = /^\.gtdtxt-(?:mcp-(?:[a-f0-9]{64}|[a-f0-9-]{36})\.tmp(?:\.lock|\.swap)?|owner-[a-f0-9-]{36}\.tmp|reclaim-[a-f0-9-]{36}\.lock)$/iu;

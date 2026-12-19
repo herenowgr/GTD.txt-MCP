@@ -7,6 +7,8 @@ import { calendarEntries, connectCalendarAccount } from '../dist/calendar-accoun
 import { openCalendarSetup } from '../dist/calendar-setup.js';
 import { finishTransfer } from '../dist/calendar-transfer.js';
 import { calDavTransport } from '../dist/calendar-transport.js';
+import { registerCalendarWrites } from '../dist/calendar-write.js';
+import { createCollectionDateFormatter } from '../dist/collection-date.js';
 import { undoLastChange } from '../dist/undo.js';
 
 const endpoint = 'https://calendar.example.test/work/';
@@ -107,6 +109,77 @@ test('local settings reject foreign origins and reused links, and apply secrets 
   await assert.rejects(fetch(origin));
 });
 
+test('calendar setup lets users force read-only, preserves the choice on rediscovery, and clears a blocked default', async (t) => {
+  let saved;
+  const send = async (_url, { method }) => new Response(method === 'REPORT' ? report : discovery, { status: 207 });
+  const account = await connectCalendarAccount(login, undefined, send);
+  const second = await connectCalendarAccount({ ...login, username: 'second-user' }, undefined, send);
+  second.calendars[0].visible = false;
+  const current = { accounts: [account, second], defaultCalendar: calendarEntries({ accounts: [account] })[0].summary.id };
+  const setup = await openCalendarSetup(current, (state) => { saved = state; }, send);
+  t.after(() => setup.close());
+  const { origin, hash } = new URL(setup.url);
+  const script = await fetch(origin + '/setup.js').then((r) => r.text());
+  assert.match(script, /Respect calendar permissions/u);
+  assert.match(script, /Force read-only/u);
+  let token = hash.slice(1);
+  const post = async (operation, values = {}, status = 200) => {
+    const response = await fetch(origin + '/session', {
+      method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', 'X-PlainDo-Session': token },
+      body: JSON.stringify({ operation, ...values }),
+    });
+    assert.equal(response.status, status);
+    return response.json();
+  };
+  const claimed = await post('claim');
+  token = claimed.token;
+  const id = claimed.accounts[0].calendars[0].id;
+  assert.equal(claimed.accounts[0].calendars[0].mode, 'read-write');
+  assert.equal(claimed.accounts[0].calendars[0].writable, true);
+  const forced = await post('mode', { id, mode: 'read-only' });
+  assert.equal(forced.accounts[0].calendars[0].access, 'writable');
+  assert.equal(forced.accounts[0].calendars[0].writable, false);
+  assert.equal(forced.accounts[1].calendars[0].writable, true);
+  assert.equal(forced.defaultCalendar, null);
+  await post('default', { id }, 400);
+  await post('mode', { id, mode: 'invalid' }, 400);
+  const renewed = await post('test', { ...login, id: account.id });
+  assert.equal(renewed.accounts[0].calendars[0].mode, 'read-only');
+  assert.equal(renewed.accounts[0].calendars[0].writable, false);
+  const restored = await post('mode', { id, mode: 'read-write' });
+  assert.equal(restored.accounts[0].calendars[0].writable, true);
+  await post('mode', { id, mode: 'read-only' });
+  assert.equal(current.accounts[0].calendars[0].mode, 'read-write');
+  assert.equal(saved, undefined);
+  await post('save');
+  assert.equal(saved.accounts[0].calendars[0].mode, 'read-only');
+  assert.equal(saved.defaultCalendar, null);
+  const agenda = await calendarAgenda(saved, '2026-03-29', 'Europe/Athens');
+  assert.equal(agenda.events.length, 1);
+  assert.equal(agenda.events[0].writable, false);
+  let handler;
+  registerCalendarWrites({ registerTool: (_name, _schema, callback) => { handler = callback; } }, 'unused',
+    async () => saved, createCollectionDateFormatter('Europe/Athens'));
+  for (const change of [
+    { action: 'create', calendarId: id, fields: { title: 'Test', date: '2026-03-29', allDay: true } },
+    { action: 'edit', calendarId: id, eventId: agenda.events[0].id, etag: '"v1"', fields: { title: 'Changed' } },
+    { action: 'delete', calendarId: id, eventId: agenda.events[0].id, etag: '"v1"' },
+  ]) {
+    const denied = await handler({ request_id: randomUUID(), change }, {});
+    assert.equal(denied.isError, true);
+    assert.match(denied.structuredContent.message, /write access/u);
+  }
+});
+
+test('Respect calendar permissions never grants write access beyond the CalDAV server', async () => {
+  const account = await connectCalendarAccount(login, undefined, async () =>
+    new Response(discovery.replace('<d:write/>', '<d:read/>'), { status: 207 }));
+  const [{ summary }] = calendarEntries({ accounts: [account], defaultCalendar: null });
+  assert.equal(summary.mode, 'read-write');
+  assert.equal(summary.access, 'read-only');
+  assert.equal(summary.writable, false);
+});
+
 test('calendar-to-calendar transfer remembers its destination before removing the source and resumes without another PUT', async () => {
   const source = endpoint + 'original.ics';
   const targetCalendar = 'https://calendar.example.test/personal/';
@@ -150,6 +223,14 @@ test('calendar-to-calendar transfer remembers its destination before removing th
     destination: { id: destination.summary.id, accountId: destination.account.id, calendar: targetCalendar, url: target, data },
   };
   const mark = async () => { job.status = 'destination_saved'; };
+  origin.calendar.mode = 'read-only';
+  await assert.rejects(finishTransfer('unused', state, job, mark), /writable|write access/u);
+  assert.equal(writes, 0);
+  origin.calendar.mode = 'read-write';
+  destination.calendar.mode = 'read-only';
+  await assert.rejects(finishTransfer('unused', state, job, mark), /writable|write access/u);
+  assert.equal(writes, 0);
+  destination.calendar.mode = 'read-write';
   await assert.rejects(finishTransfer('unused', state, job, mark), /Could not reach/u);
   assert.equal(writes, 1);
   assert.equal(job.status, 'destination_saved');
@@ -196,6 +277,10 @@ test('Undo restores and verifies the original event before deleting the move des
       { ...base, url: destinationUrl, before: null, after: { data: original, etag: '"moved"' } },
     ],
   };
+  account.calendars[0].mode = 'read-only';
+  await assert.rejects(undoLastChange('unused', state, undo, async () => {}), /writable/u);
+  assert.deepEqual(writes, []);
+  account.calendars[0].mode = 'read-write';
   resources.set(destinationUrl, { data: original, etag: '"newer"' });
   await assert.rejects(undoLastChange('unused', state, undo, async () => {}), /newer version/u);
   assert.deepEqual(writes, []);

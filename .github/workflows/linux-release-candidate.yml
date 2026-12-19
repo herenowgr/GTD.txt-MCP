@@ -44,7 +44,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24.14.0'
+          node-version: '26.15.1'
           architecture: ${{ matrix.architecture }}
           package-manager-cache: false
       - name: Verify native architecture and source revisions
@@ -62,8 +62,8 @@ jobs:
         run: |
           npm ci
           npm test
-          npm run test:exe
-          npm run test:mcpb
+          node scripts/pack-exe.mjs
+          node scripts/pack-mcpb.mjs
           PLAINDO_TEST_MCP_EXE="$PWD/dist/plaindo-mcp-linux-$ARCHITECTURE" node --test scripts/verify-calendar-stdio.mjs
       - name: Assemble candidate files and verify checksums
         run: |
@@ -72,14 +72,15 @@ jobs:
           mkdir "$stage" "$bundle"
           install -m 755 "dist/plaindo-mcp-linux-$ARCHITECTURE" "$bundle/plaindo-mcp"
           curl --fail --silent --show-error --location \
-            https://raw.githubusercontent.com/nodejs/node/v24.14.0/LICENSE -o "$RUNNER_TEMP/node-license.txt"
+            https://raw.githubusercontent.com/nodejs/node/v26.15.1/LICENSE -o "$RUNNER_TEMP/node-license.txt"
           node scripts/release-notices.mjs --output "$bundle/licenses" --node-license "$RUNNER_TEMP/node-license.txt"
           cp README.md "$bundle/"
           cp "$RUNNER_TEMP/build-provenance.json" "$stage/"
           tar -czf "$stage/plaindo-mcp-linux-$ARCHITECTURE.tar.gz" -C "$bundle" plaindo-mcp README.md licenses
           cp "dist/plaindo-mcp-$RELEASE_VERSION.mcpb" "$stage/plaindo-mcp-linux.mcpb"
           git archive --format=zip --prefix=PlainDo-MCP/ --output="$stage/plaindo-mcp-source.zip" "$MCP_SHA"
-          git archive --format=zip --prefix=PlainDo-MCP/ --output="$stage/plaindo-core-source.zip" "$MCP_SHA" -- vendor/plaindo
+          core_archive=$(node -p 'require(process.argv[1]).core.sourceArchive' "$RUNNER_TEMP/build-provenance.json")
+          curl --fail --silent --show-error --location "$core_archive" -o "$stage/plaindo-core-source.zip"
           cd "$stage"
           sha256sum ./* > SHA256SUMS.txt
           sha256sum --strict -c SHA256SUMS.txt

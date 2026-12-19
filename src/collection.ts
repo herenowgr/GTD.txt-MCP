@@ -1,8 +1,8 @@
 import { lstat, opendir } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { collectionFiles, contextsFile } from 'gtdtxt-core';
-import type { CollectionFile } from 'gtdtxt-core';
+import { collectionFiles, contextsFile } from '@plaindo/gtdtxt-core';
+import type { CollectionFile } from '@plaindo/gtdtxt-core';
 
 import { hasDisplacedTarget } from './replace-local-file.js';
 import { collectionRoot, readVerifiedFile } from './verified-files.js';

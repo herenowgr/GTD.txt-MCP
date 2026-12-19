@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 
-import { calendarCollectionKey, canWriteCalendar } from 'caldav-core/calendars';
-import type { CalendarCollection } from 'caldav-core/calendars';
-import { CalDavError } from 'caldav-core/discovery';
+import { calendarCollectionKey, canWriteCalendar } from '@plaindo/dav-core/calendars';
+import type { CalendarCollection } from '@plaindo/dav-core/calendars';
+import { CalDavError } from '@plaindo/dav-core/discovery';
 
 import { calDavTransport } from './calendar-transport.js';
 import type { CalDavLogin } from './calendar-transport.js';
@@ -26,6 +26,7 @@ export function publicCalendar(account: CalendarAccount, calendar: CalendarColle
     name: calendar.name,
     account: account.login.username + ' @ ' + new URL(account.login.endpoint).host,
     access: calendar.access,
+    mode: calendar.mode ?? 'read-write',
     active: calendar.visible,
     writable: canWriteCalendar(calendar),
     connected: !!account.login.password,
@@ -42,16 +43,17 @@ export async function connectCalendarAccount(
   const transport = calDavTransport(login, send);
   const discovered = await transport.discover();
   if (!discovered.length) throw new CalDavError('The account has no CalDAV calendars.');
-  const visibility = new Map(previous?.calendars.map((calendar) => [calendarCollectionKey(calendar.url), calendar.visible]));
+  const preferences = new Map(previous?.calendars.map((calendar) => [calendarCollectionKey(calendar.url), calendar]));
   const identity = createHash('sha256').update(JSON.stringify([new URL(login.endpoint).href, login.username])).digest('hex');
   return {
     id: identity,
     revision: input.password || !previous ? randomUUID() : previous.revision,
     login,
     transport,
-    calendars: discovered.map((calendar) => ({
-      ...calendar, visible: visibility.get(calendarCollectionKey(calendar.url)) ?? true,
-    })),
+    calendars: discovered.map((calendar) => {
+      const saved = preferences.get(calendarCollectionKey(calendar.url));
+      return { ...calendar, visible: saved?.visible ?? true, mode: saved?.mode ?? 'read-write' };
+    }),
   };
 }
 

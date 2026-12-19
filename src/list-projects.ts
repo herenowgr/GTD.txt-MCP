@@ -1,5 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/server';
-import { actionViews, projectDetails } from 'gtdtxt-core';
+import { actionViews, projectDetails } from '@plaindo/gtdtxt-core';
 import { z } from 'zod';
 
 import { collectionDate } from './collection-date.js';

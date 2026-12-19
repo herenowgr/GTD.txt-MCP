@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 
-import { collectionFiles, contextsFile, parseDocument } from 'gtdtxt-core';
-import type { Collection, CollectionFile, OccurrenceProof } from 'gtdtxt-core';
+import { collectionFiles, contextsFile, parseDocument } from '@plaindo/gtdtxt-core';
+import type { Collection, CollectionFile, OccurrenceProof } from '@plaindo/gtdtxt-core';
 
 import { fileRevision, readWritableList } from './replace-local-file.js';
 import { loadTaskCollection } from './task-records.js';

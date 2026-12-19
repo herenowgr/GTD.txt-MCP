@@ -8,18 +8,19 @@ import { fileURLToPath } from 'node:url';
 
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
-import { actionViews as sharedActionViews, collectionFiles, readRecords as sharedReadRecords } from 'gtdtxt-core';
+import { actionViews as sharedActionViews, collectionFiles, readRecords as sharedReadRecords } from '@plaindo/gtdtxt-core';
 
-import { closeRecord, keepDateValue } from '../../PlainDo App/src/application/recordLifecycle.ts';
-import { attachmentPath, fileLinkForPath } from '../../PlainDo App/src/core/models/attachments.ts';
-import { checklistEntries, checklistItems, setChecked, weeklyReviewTemplate } from '../../PlainDo App/src/core/models/checklists.ts';
-import { emptyCollection, readRecords } from '../../PlainDo App/src/core/models/collection.ts';
-import { parseDocument } from '../../PlainDo App/src/core/parser/parseDocument.ts';
-import { actionViews, metadataValues, projectDetails } from '../../PlainDo App/src/core/rules/nextActions.ts';
-import { selectViewRows } from '../../PlainDo App/src/core/rules/views.ts';
-import { serializeDocument } from '../../PlainDo App/src/core/serializer/serializeDocument.ts';
+import { closeRecord, keepDateValue } from '../../PlainDo-app/src/application/recordLifecycle.ts';
+import { attachmentPath, fileLinkForPath } from '../../PlainDo-app/src/core/models/attachments.ts';
+import { checklistEntries, checklistItems, setChecked, weeklyReviewTemplate } from '../../PlainDo-app/src/core/models/checklists.ts';
+import { emptyCollection, readRecords } from '../../PlainDo-app/src/core/models/collection.ts';
+import { parseDocument } from '../../PlainDo-app/src/core/parser/parseDocument.ts';
+import { actionViews, metadataValues, projectDetails } from '../../PlainDo-app/src/core/rules/nextActions.ts';
+import { selectViewRows } from '../../PlainDo-app/src/core/rules/views.ts';
+import { serializeDocument } from '../../PlainDo-app/src/core/serializer/serializeDocument.ts';
 
 const fixtures = new URL('../../GTD.txt%20Protocol/examples/collection/', import.meta.url);
+const { version: coreVersion } = JSON.parse(await readFile(new URL('../node_modules/@plaindo/gtdtxt-core/package.json', import.meta.url), 'utf8'));
 const fixture = (name) => readFile(new URL(name, fixtures), 'utf8');
 const fixtureLists = {};
 for (const file of collectionFiles) {
@@ -194,7 +195,7 @@ test('MCP collection reads preserve the protocol examples and agree with PlainDo
         ['Book the dentist', 't', 'startDate', ['2027-02-30']],
         ['Renew the parking card', 'due', 'dueDate', ['2026-12-01', '2026-12-20']],
         ['Pay the invoice', 'rec', 'recurrence', ['5b']],
-        ['Label the boxes', 'id', 'id', ['80', '81']],
+        ['Label the boxes', 'id', 'id', ['t80', 't81']],
       ]) {
         const record = task(description);
         assert.equal(Object.hasOwn(record, field), false);
@@ -207,6 +208,7 @@ test('MCP collection reads preserve the protocol examples and agree with PlainDo
       assert.equal(archived('Return the library books').closureDate, undefined);
       assert.equal(archived('Book a photographer').status, 'cancelled');
       assert.equal(archived('Receive venue confirmation').archiveSource, 'waitingfor.txt');
+      if (coreVersion !== '0.1.0') assert.equal(archived('Call the venue').originalPriority, 'A');
     });
 
     await t.test('reads protocol checklists and a linked note without changing the collection', async () => {
@@ -282,9 +284,15 @@ test('preserves fixture text and reads archive metadata', () => {
     assert.equal(serializeDocument(parseDocument(text)), text);
   }
   const collection = baseline();
-  const venue = item(collection, 'Call the venue', 'done.txt');
-  assert.equal(venue.record.status, 'completed');
-  assert.deepEqual(metadataValues(venue, 'pri'), ['A']);
+  if (coreVersion === '0.1.0') {
+    const venue = readRecords(collection).find(({ raw }) => raw.includes('Call the venue'));
+    assert.equal(venue.record.status, 'completed');
+    assert.match(venue.raw, /^x \(A\) /u);
+  } else {
+    const venue = item(collection, 'Call the venue', 'done.txt');
+    assert.equal(venue.record.status, 'completed');
+    assert.equal(venue.record.priority, 'A');
+  }
   assert.deepEqual(metadataValues(item(collection, 'Receive venue confirmation', 'done.txt'), 'from'), ['waitingfor']);
   assert.equal(item(collection, 'Buy spare decorations', 'done.txt').record.status, 'cancelled');
 });
@@ -312,7 +320,7 @@ test('reports missing and cancelled prerequisites and blocks unclear start dates
   const { all } = actionViews(readRecords(collection), today);
   const shelves = all.find(({ record }) => record.description === 'Hang the shelves');
   assert.equal(shelves.reason, undefined);
-  assert.deepEqual(shelves.missingPrerequisites, ['40']);
+  assert.deepEqual(shelves.missingPrerequisites, ['t40']);
   assert.match(shelves.warning, /Prerequisite no longer exists/u);
   assert.match(all.find(({ record }) => record.description === 'Send photos to guests').reason, /Cancelled prerequisite/u);
 

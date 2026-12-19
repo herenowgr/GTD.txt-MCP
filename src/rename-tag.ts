@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { acceptedContent } from '@modelcontextprotocol/server';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { collectionFiles, contextNames, contextsFile, FieldError, isSavedContext, readContexts, renameContextTag,
-  saveRecord, updateContextsText } from 'gtdtxt-core';
-import type { Collection } from 'gtdtxt-core';
+  saveRecord, updateContextsText } from '@plaindo/gtdtxt-core';
+import type { Collection } from '@plaindo/gtdtxt-core';
 import { z } from 'zod';
 
 import { requestApproval } from './approval.js';

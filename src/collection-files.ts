@@ -4,7 +4,7 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import {
   attachmentPath, checklistEntries, contextsFile, isChecklistPath, isTemplatePath,
   metadataValues, normalizeAttachmentPath, readContexts, uniqueContexts, weeklyReviewTemplate,
-} from 'gtdtxt-core';
+} from '@plaindo/gtdtxt-core';
 import { z } from 'zod';
 
 import { builtInWeeklyReview, checklistRevision } from './checklist-file.js';

@@ -43,7 +43,7 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24.14.0'
+          node-version: '26.15.1'
           architecture: x64
           package-manager-cache: false
 
@@ -58,13 +58,16 @@ jobs:
         working-directory: PlainDo-MCP
         run: npm ci
 
-      - name: Build and verify the standalone executable
+      - name: Build once and run the MCP tests
         working-directory: PlainDo-MCP
-        run: npm run test:exe
+        run: npm test
 
-      - name: Build and verify the Claude Desktop bundle
+      - name: Package and verify the standalone and Claude Desktop builds
         working-directory: PlainDo-MCP
-        run: npm run test:mcpb
+        run: |
+          node scripts/pack-exe.mjs
+          node scripts/pack-mcpb.mjs
+          node --test scripts/verify-exe.mjs scripts/verify-mcpb.mjs
 
       - name: Verify CalDAV setup on the packaged executable
         working-directory: PlainDo-MCP
@@ -80,10 +83,10 @@ jobs:
           $coreSource = Join-Path (Get-Location) 'dist/plaindo-core-source.zip'
           git archive --format=zip --prefix=PlainDo-MCP/ "--output=$mcpSource" $env:MCP_SHA
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          git archive --format=zip --prefix=PlainDo-MCP/ "--output=$coreSource" $env:MCP_SHA -- vendor/plaindo
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $core = (Get-Content -Raw (Join-Path $env:RUNNER_TEMP 'release-provenance.json') | ConvertFrom-Json).core
+          Invoke-WebRequest -Uri $core.sourceArchive -OutFile $coreSource
           $nodeLicense = Join-Path $env:RUNNER_TEMP 'node-license.txt'
-          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/nodejs/node/v24.14.0/LICENSE' -OutFile $nodeLicense
+          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/nodejs/node/v26.15.1/LICENSE' -OutFile $nodeLicense
           node scripts/release-notices.mjs --output dist/licenses --node-license $nodeLicense
 
       - name: Record release checksums

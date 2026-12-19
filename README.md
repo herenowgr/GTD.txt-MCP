@@ -10,7 +10,8 @@
 <p align="center">
   <a href="#getting-started">Getting started</a> ·
   <a href="#calendar-setup">Calendar setup</a> ·
-  <a href="DOCUMENTATION.md">Documentation</a> ·
+  <a href="docs/documentation.md">Documentation</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
   <a href="https://plaindo.eu/">PlainDo website</a>
 </p>
 
@@ -56,7 +57,7 @@ codex mcp add plaindo -- "$PWD/plaindo-mcp" --folder "/path/to/collection"
 
 ### Claude Desktop
 
-1. Use the `.mcpb` bundle for your system.
+1. Use `plaindo-mcp-0.1.0-beta.9.mcpb` for the earlier Windows beta or `plaindo-mcp-linux.mcpb` for the earlier Linux beta. Use a sample collection while evaluating the bundle.
 2. In **Settings → Desktop app → Extensions**, select **Manage → Advanced settings → Install Extension…**.
 3. Open the bundle, select your collection folder, then ask “What’s still in my Inbox?” in a local session.
 
@@ -92,17 +93,21 @@ Ask “Open calendar settings.” If your assistant asks for approval, select **
 
 Use **Test connection** to check whether your account works. Direct Google Calendar and Outlook / Microsoft 365 sign-in are unavailable.
 
+For each calendar, choose **Respect calendar permissions** (default) or **Force read-only** to prevent MCP from modifying events. Forcing read-only still allows viewing events and checking availability; it removes the calendar from the default-calendar choices.
+
 To change the connection, reopen calendar settings and choose **Edit account** or **Reconnect**, then test and save. To change only the active calendars or the default for new events, change those selections and save directly.
+
+When moving an event to a list, review the proposed task before approving the transfer. If the destination already contains the same task and cannot use an ID, choose a different title or list.
 
 ## Privacy and license
 
 The server runs on your computer. Enter your CalDAV password in the local browser form. Your MCP client receives the task and calendar data returned by tools and may send it to its AI provider. Start with the sample collection to see what the client receives.
 
-PlainDo-MCP is open source under the [MIT License](LICENSE). You can use, study, modify, and share it for personal, educational, or commercial purposes. Include the copyright and license notices when you share copies or substantial portions of the code.
+The current PlainDo-MCP source is available under the [MIT License](LICENSE). You can use, study, modify, and share it for personal, educational, or commercial purposes. Include the copyright and license notices when you share copies or substantial portions of the code. The earlier beta.9 release assets include their own PolyForm Noncommercial 1.0.0 notices. See the notices shipped with the package you install.
 
 ## Build from source
 
-Use Node.js 24.14.0. The [shared package sources](vendor/plaindo/README.md) are included in this repository.
+Use Node.js 26.15.1. The lockfile pins the three MIT-licensed npm packages from [PlainDo Core v0.1.1](https://github.com/herenowgr/plaindo-core/releases/tag/v0.1.1). PlainDo Core uses tsdav for CalDAV requests. PlainDo-MCP reads GTD.txt collections from a local folder.
 
 ```sh
 npm ci

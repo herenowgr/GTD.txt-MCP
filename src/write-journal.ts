@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, open, readdir, realpath, rename, unlink } from 'node:fs/promises';
 import { basename, dirname, join, relative } from 'node:path';
 
-import { collectionFiles, contextsFile, isChecklistPath, parseRecord } from 'gtdtxt-core';
-import type { OccurrenceProof } from 'gtdtxt-core';
+import { collectionFiles, contextsFile, isChecklistPath, parseRecord } from '@plaindo/gtdtxt-core';
+import type { OccurrenceProof } from '@plaindo/gtdtxt-core';
 import { z } from 'zod';
 
 import { isLiteralCollectionPath } from './collection-path.js';
