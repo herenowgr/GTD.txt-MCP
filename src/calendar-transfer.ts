@@ -12,6 +12,7 @@ import {
 } from '@plaindo/gtdtxt-dav';
 import { deleteRecord, emptyCollection, indexIdentities, isCalendarDate, parseRecord, readRecords, saveRecord } from '@plaindo/gtdtxt-core';
 import { newRecordId } from '@plaindo/gtdtxt-core/rules/relationships';
+import { appendLine } from '@plaindo/gtdtxt-core/writing/collectionEdits';
 import { z } from 'zod';
 
 import { requestApproval } from './approval.js';
@@ -191,13 +192,18 @@ function eventStillMatches(current: Awaited<ReturnType<typeof readCalendarEvent>
   return current && ref.etag && current.etag === ref.etag && sameCalendarData(current.data, ref.data);
 }
 
+function transferredTaskText(ref: Extract<CalendarTransfer, { direction: 'event_to_task' }>['destination']) {
+  // A journal can refer to an already-written record from an older GTD.txt schema.
+  return appendLine(ref.before ?? '', ref.raw);
+}
+
 async function transferUndoSteps(root: string, state: CalendarState, transfer: CalendarTransfer): Promise<UndoStep[]> {
   async function list(ref: Extract<CalendarTransfer, { direction: 'task_to_event' }>['source'], remove: boolean): Promise<UndoStep> {
     const snapshot = await readWritableList(join(root, ref.file));
     const before = { ...emptyCollection(), [ref.file]: ref.before ?? '' };
-    const after = remove ? deleteRecord(before, transferableRecord(before, ref, true))
-      : saveRecord(before, { destination: ref.file, raw: ref.raw });
-    if (!snapshot?.bytes.equals(Buffer.from(after[ref.file]))) throw new Error('The task list changed after the transfer was written.');
+    const after = remove ? deleteRecord(before, transferableRecord(before, ref, true))[ref.file]
+      : transferredTaskText(ref);
+    if (!snapshot?.bytes.equals(Buffer.from(after))) throw new Error('The task list changed after the transfer was written.');
     return { kind: 'list', file: ref.file, before: ref.before, after: fileRevision(snapshot.bytes) };
   }
   async function event(ref: CalendarRef, before: string | null, expectedTag?: string): Promise<UndoStep> {
@@ -271,14 +277,12 @@ export async function finishTransfer(root: string, state: CalendarState, transfe
         result = await applyCollectionWrite(root, { before, after, order: [target.file] }, identity, { status: 'created' });
       }
       if (result.status !== 'updated') throw new Error('The task write could not be verified. The source event was kept.');
-      if (!matchingRecord((await taskCollection(root))[target.file], { record: target })) {
-        throw new Error('The task could not be verified. The source event was kept.');
-      }
-      await mark();
     }
-    if (!matchingRecord((await taskCollection(root))[target.file], { record: target })) {
-      throw new Error('The destination task changed. The source event was kept.');
+    const snapshot = await readWritableList(join(root, target.file));
+    if (!snapshot?.bytes.equals(Buffer.from(transferredTaskText(target)))) {
+      throw new Error('The destination task list changed after the transfer was prepared.');
     }
+    if (transfer.status === 'prepared') await mark();
   } else {
     const target = transfer.destination;
     const transport = matchingCalendar(state, target);

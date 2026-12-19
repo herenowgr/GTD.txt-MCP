@@ -17,7 +17,7 @@
 
 Bring the PlainDo experience to your AI assistant. Connect your GTD.txt lists and CalDAV calendars to review your schedule, find available next actions, and capture tasks in your Inbox.
 
-> **Windows and Linux beta.** Download the standalone executable or the Claude Desktop extension from [Releases](https://github.com/herenowgr/PlainDo-MCP/releases). Start with a sample collection when evaluating the beta.
+> **Windows and Linux beta.** The features and setup below apply to the upcoming `0.1.0-beta.10` packages. Public downloads are pending. If you have a test package, start with a sample collection.
 
 ## What PlainDo-MCP does
 
@@ -57,7 +57,7 @@ codex mcp add plaindo -- "$PWD/plaindo-mcp" --folder "/path/to/collection"
 
 ### Claude Desktop
 
-1. Use `plaindo-mcp-0.1.0-beta.9.mcpb` for the earlier Windows beta or `plaindo-mcp-linux.mcpb` for the earlier Linux beta. Use a sample collection while evaluating the bundle.
+1. Use `plaindo-mcp-0.1.0-beta.10.mcpb` on Windows or `plaindo-mcp-linux.mcpb` on Linux once the public packages are available. Use a sample collection while evaluating the bundle.
 2. In **Settings → Desktop app → Extensions**, select **Manage → Advanced settings → Install Extension…**.
 3. Open the bundle, select your collection folder, then ask “What’s still in my Inbox?” in a local session.
 
@@ -98,6 +98,8 @@ For each calendar, choose **Respect calendar permissions** (default) or **Force 
 To change the connection, reopen calendar settings and choose **Edit account** or **Reconnect**, then test and save. To change only the active calendars or the default for new events, change those selections and save directly.
 
 When moving an event to a list, review the proposed task before approving the transfer. If the destination already contains the same task and cannot use an ID, choose a different title or list.
+
+After upgrading from beta.9, use [interrupted transfer recovery](docs/documentation.md#account-availability-and-write-errors) to check and resume a move with its original operation ID.
 
 ## Privacy and license
 

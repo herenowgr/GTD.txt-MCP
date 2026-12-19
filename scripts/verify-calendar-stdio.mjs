@@ -671,6 +671,13 @@ test('local HTTPS fixture exercises browser, calendar writes, both transfers, an
           id: accountId(peerId), endpoint: new URL(peerEndpoint, endpoint).href, username: 'peer', password: peerPassword,
         });
         await reconnect('save');
+        const externalEdit = afterMove + '2026-12-10 Externally added record\r\n';
+        await writeFile(todo, externalEdit);
+        const refused = await status('transfer_calendar_item', { request_id: requestId }, 'partial');
+        assert.match(refused.message, /destination task list changed/u);
+        assert.equal(await readFile(todo, 'utf8'), externalEdit);
+        assert.ok([...resources.values()].some(({ body }) => body.includes('SUMMARY:' + title)));
+        await writeFile(todo, afterMove);
       }
       await status('transfer_calendar_item', { request_id: requestId }, 'completed');
       assert.equal(await readFile(todo, 'utf8'), afterMove);

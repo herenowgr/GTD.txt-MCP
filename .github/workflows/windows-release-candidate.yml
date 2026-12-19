@@ -111,6 +111,20 @@ jobs:
             PlainDo-MCP/dist/release-provenance.json
 
       - name: Download the candidate from this run
+        id: first_download
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ steps.candidate.outputs.artifact-id }}
+          path: ${{ runner.temp }}/gtdtxt-download
+          merge-multiple: true
+
+      - name: Wait for artifact visibility
+        if: steps.first_download.outcome == 'failure'
+        run: Start-Sleep -Seconds 10
+
+      - name: Retry the same candidate download
+        if: steps.first_download.outcome == 'failure'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ steps.candidate.outputs.artifact-id }}

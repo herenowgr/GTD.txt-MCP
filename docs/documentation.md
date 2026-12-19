@@ -405,7 +405,7 @@ An incomplete-results warning directly below the schedule identifies unavailable
 | A write outcome remains uncertain | The tool checks the stored resource before reporting `unconfirmed`. Read the event before starting a new write. The tool includes the request ID for reference. |
 | A transfer cannot verify its destination | The source is preserved. Continue a pending transfer with the same operation ID once the connection or permission is restored. |
 
-After a connection interruption, `list_calendar_transfers` shows operations that still need attention. Reconnect any affected accounts after a server restart and resume with the original operation ID. The server verifies what was saved before it retries a write. If the original task list changed after the destination event was saved, the transfer reports `partial` and preserves the edited list.
+After a connection interruption, `list_calendar_transfers` shows operations that still need attention. Reconnect any affected accounts after a server restart and resume with the original operation ID. The server verifies what was saved before it retries a write, including a task already saved by beta.9. A changed destination task list blocks removal of the source event. If the original task list changed after the destination event was saved, the transfer reports `partial` and preserves the edited list.
 
 Use the [prompt acceptance checklist](prompt-acceptance.md) to verify setup paths, client approvals, file and CalDAV state, recovery, and Undo. Interactive client acceptance is tracked separately from the native password-store tests.
 
